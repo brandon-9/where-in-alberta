@@ -275,7 +275,8 @@ are set. The ten states are: start, start with the 5th "My misses" tile and a zo
 / lake questions with the longest names (Village at Pigeon Lake, Spray Lakes Reservoir), pin
 dropped, place / highway / lake reveals and the round summary.
 
-**What it flagged before (baseline 371d03f): 320 of 320 checks failing.**
+**What it flagged before (baseline 371d03f): 320 of 320 checks failing.** The 42 px zoom buttons
+alone fail every check, and the summary state had no QA hook then. The real findings are these:
 - **Tiles:** the "What to play" grid was a fixed four columns. "🛣️ Highways" needs 71 px but got
   65–69 px at 360 and 375, and at 430 (the owner's phone) once the "My misses" tile appears. The
   tile text overflowed and was clipped.
@@ -365,8 +366,8 @@ Screenshots (390 px):
 **Placement (`src/labels.ts`):**
 - Greedy collision avoidance in screen space, biggest places first. Each label tries the side it had
   before, then right / left / above / below its dot.
-- It prefers sides that stay on screen and inside the province. It never overlaps another label
-  (4 px gap) or a bigger place's dot.
+- It prefers sides that stay inside the province, and drops a label rather than show it cut off
+  by the screen edge. It never overlaps another label (4 px gap) or a bigger place's dot.
 - It also stays out of the HUD, the zoom buttons and the reveal's own space: the answer marker, its
   label, the player's pin and the guess→answer line.
 - A big city may cover a small town's dot, and that town then goes unlabelled. That is why Edmonton
@@ -464,6 +465,10 @@ and appear as you zoom in. Collision-free labels took priority over "every city 
   - Hwy 2 "to Peace River" is its northernmost point; the route then swings west and south to end at Grande Prairie.
   - Hwy 11 "from 70 km southwest of Nordegg" is Saskatchewan River Crossing, which is not a
     place in the game.
+- **Reveal framing on notch phones**: the map's top inset now follows the HUD including the notch,
+  but the reveal's own framing (`fitBounds` + minimum span in map.ts) can still put a northern
+  answer's label close to the progress counter on a 430 × 932 notch phone (see
+  2x-reveal-highway-430x932.png). Left for the zoom-performance rework of map.ts.
 - **Not tested on a real phone**: pinch-zoom and pan were only exercised in Playwright's mobile
   emulation.
 - **Rebuilding data**: OpenStreetMap's Overpass servers were often at capacity. The build script

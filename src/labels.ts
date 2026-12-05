@@ -124,7 +124,7 @@ export class CityLabels {
     const { t, w, h } = this.view;
     if (!this.measured) this.measure();
     const k = t.k;
-    const mx = w * 0.5, my = h * 0.5; // also lay out a margin off-screen, so short pans show labels
+    const mx = 40, my = 40; // dots just off-screen still count as obstacles; their labels are never shown
     const hit = (a: Box, b: Box) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
     const live = this.items.filter((it) => {
       if ((it.p.tier > 1 && k < TIER2_K) || this.hidden.has(it.p.name)) return false;
@@ -160,10 +160,10 @@ export class CityLabels {
         const bx = boxes[s];
         const padded: Box = [bx[0] - GAP, bx[1] - GAP, bx[2] + GAP, bx[3] + GAP];
         if (labels.some((o) => hit(o, padded)) || dots.some((d, j) => j < i && hit(d, bx))) continue;
-        // penalties: cut off by the screen edge or running off the province (over the dark surround)
-        // < hiding a smaller town's dot
-        const onScreen = x < 0 || x > w || y < 0 || y > h || (bx[0] >= 2 && bx[2] <= w - 2 && bx[1] >= 0 && bx[3] <= h);
-        const pen = (onScreen ? 0 : 1) + (inside(bx) ? 0 : 1) + (dots.some((d, j) => j > i && hit(d, bx)) ? 2 : 0);
+        // penalties: running off the province (over the dark surround) < hiding a smaller town's
+        // dot < being cut off by the screen edge (a label with only cut-off sides is dropped)
+        if (bx[0] < 2 || bx[2] > w - 2 || bx[1] < 0 || bx[3] > h) continue; // would be cut off
+        const pen = (inside(bx) ? 0 : 1) + (dots.some((d, j) => j > i && hit(d, bx)) ? 2 : 0);
         if (pen < best) { best = pen; side = s; }
         if (pen === 0) break;
       }

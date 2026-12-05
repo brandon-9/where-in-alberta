@@ -81,12 +81,16 @@ const kindIcon = (q: Question) => (q.kind === 'highways' ? '🛣️' : q.kind ==
 const desktop = () => window.matchMedia('(min-width: 900px), (orientation: landscape) and (max-height: 520px)').matches;
 
 function syncInsets() {
-  if (desktop()) map.setInsets({ top: 76, bottom: 0, left: sheet.offsetWidth + 40, right: 0 });
+  // the HUD grows by the notch (safe-area top, inside its padding-top) above its 44 px row:
+  // frame the map below that, whatever the HUD currently shows
+  const hudB = parseFloat(getComputedStyle(hud).paddingTop) + 44;
+  const top = (min: number) => Math.max(min, Math.round(hudB + 10));
+  if (desktop()) map.setInsets({ top: top(76), bottom: 0, left: sheet.offsetWidth + 40, right: 0 });
   else if (state === 'menu' || state === 'summary') {
     // postcard hero: fit the province into the space above the card
     const card = sheet.querySelector('.sheet-inner:not(.leaving)') as HTMLElement | null;
-    map.setInsets({ top: 56, bottom: card ? Math.min(card.offsetHeight + 16, window.innerHeight - 220) : 420, left: 0, right: 0 });
-  } else map.setInsets({ top: 72, bottom: 196, left: 0, right: 56 }); // keep the NE corner clear of the zoom buttons
+    map.setInsets({ top: top(56), bottom: card ? Math.min(card.offsetHeight + 16, window.innerHeight - 220) : 420, left: 0, right: 0 });
+  } else map.setInsets({ top: top(72), bottom: 196, left: 0, right: 56 }); // keep the NE corner clear of the zoom buttons
   map.layout();
 }
 
