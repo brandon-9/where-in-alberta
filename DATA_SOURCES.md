@@ -141,7 +141,8 @@ line on the start screen carries the required attribution.
   - **montane**: Montane, including the Cypress Hills
   - **foothills**: Upper and Lower Foothills
   - **parkland**: Central, Foothills and Peace River Parkland
-  - **grassland**: Dry Mixedgrass, Mixedgrass, Northern Fescue and Foothills Fescue
+  - **grassland**: Dry Mixedgrass, Mixedgrass, Northern Fescue and Foothills Fescue (classified but not
+    painted: the prairie is left as the plain paper of the map)
   - **shield**: Kazan Uplands (Canadian Shield)
   - **boreal**: every Boreal subregion
 - The classes are dissolved, clipped to the provincial outline, simplified (about 2.5 km interval,

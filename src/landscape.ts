@@ -1,5 +1,6 @@
 // Illustrated landscape ("terrain") layer: the paper land, its cut-out shadow, soft tints per natural
-// region and small hand-drawn-style marks (peaks, spruce, aspen, grass tufts, shield stipple).
+// region and small hand-drawn-style marks (peaks, spruce, aspen, grass tufts, shield stipple). The
+// Grassland is left unpainted (plain paper prairie).
 // Data: Natural Regions and Subregions of Alberta (Natural Regions Committee 2006, OGL-Alberta).
 //
 // Performance design (pinch-zoom must stay smooth on phones):
@@ -17,7 +18,8 @@ import type { FeatureCollection, Geometry } from 'geojson';
 export type LandscapeClass = 'alpine' | 'montane' | 'foothills' | 'boreal' | 'parkland' | 'grassland' | 'shield';
 export interface Region { cls: LandscapeClass; geometry: Geometry }
 
-const ORDER: LandscapeClass[] = ['boreal', 'shield', 'parkland', 'grassland', 'foothills', 'montane', 'alpine'];
+// Grassland is deliberately not drawn: the prairie stays the plain paper of the map (owner's call).
+const ORDER: LandscapeClass[] = ['boreal', 'shield', 'parkland', 'foothills', 'montane', 'alpine'];
 const PAPER = '#f8efdc', SHADOW = 'rgba(11, 36, 44, 0.85)';
 const TINT: Record<LandscapeClass, string> = {
   boreal: '#e4e9cd', foothills: '#dce4c5', montane: '#e3e4d4', alpine: '#e8e5dd',
