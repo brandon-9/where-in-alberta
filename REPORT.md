@@ -1,0 +1,217 @@
+# Pin Alberta: first playable report
+
+## What was built
+
+A mobile-first browser game. The player gets a question ("Where is Calmar?", "Find Highway 616",
+"Where is Pigeon Lake?") and drops a pin on a blank map of Alberta. The reveal then animates the
+answer: the pin drops, the town gets a star ripple, the highway draws itself or the lake fades in.
+It shows km off, a counting-up score and a mini locator map.
+
+- **Categories**: three categories, playable alone or as a 10-question **Mix** (5 places,
+  3 highways, 2 lakes).
+  - Places: 690 cities, towns, villages, summer villages, hamlets, Métis settlements and the two
+    urban service areas.
+  - Highways: 82 routes, all core 1–216 routes of 15 km or more, plus 500–986 routes of 120 km or
+    more.
+  - Lakes: 59 lakes and reservoirs.
+- **Difficulty**: Easy, Medium and Hard, using the place, highway and lake tiers described in
+  DATA_SOURCES.md.
+- **Regions**:
+  - The player can practise All Alberta or one of six zones: Southern, Calgary area, Central,
+    Edmonton area, Rockies & foothills and Northern.
+  - Picking a zone filters all three categories and zooms the map to that zone with an animated
+    transition. The rest of the province stays dimmed for context.
+  - Zones are built from StatCan 2021 economic regions; the grouping is in DATA_SOURCES.md.
+- **Highway explanations**:
+  - A wrong highway answer opens a "How the numbers work" box. It explains the series (core 1–216
+    shield vs 500–986 oval, Trans-Canada maple leaf, ring roads 201/216, 900s), the direction rule
+    for that series, and that highway's own axis, ends and length.
+  - The ends and length are computed from the data. Example: *Hwy 1 runs east–west, from the BC
+    border to the Saskatchewan border, about 532 km in Alberta.*
+- **Progress**:
+  - Stored in `localStorage`: best score per mode/level/zone, streaks, items you keep missing (the
+    round generator favours these) and settings.
+  - Every storage call is wrapped, so the game runs on an in-memory store when storage is blocked.
+- **Map controls**: pinch-zoom and pan (d3-zoom; a tap is anything under 8 px of movement), plus
+  +/−/reset buttons. Enter locks in and advances on desktop. Sound and vibration are optional, and
+  reduced-motion is respected.
+- **Hosting**: no backend, no tiles, no API keys. `dist/` is a static site with relative paths.
+
+## How to run
+
+```sh
+cd /Users/mac-mini/orca/workspaces/pin-alberta/first-playable
+npm install
+npm run dev          # http://localhost:5173
+npm run build        # tsc --noEmit + vite build → dist/ (passes)
+npm run preview      # serve dist/
+npm run build:data   # rebuild src/data/*.json from the sources (needs network; Overpass can be slow)
+npm run check:data   # spot-checks → scripts/spot-check.txt
+npm run screenshots  # with dev server running
+```
+
+URL hooks for demos: `?q=calmar`, `?q=hwy:43&pin=53.5,-112&reveal=1`, `?q=lake:pigeon lake`,
+`?zone=central`, `?mode=places&level=2&play=1`.
+
+Verified in this session:
+
+- `npm run build` passes.
+- The production build loads under `vite preview` with no console errors and no failed requests.
+- The screenshot script plays a whole round by tapping and reaches the summary without errors.
+
+## Design direction: "prairie postcard"
+
+- **Colours**: a deep teal "sky" background with the province as a cream paper card with a hard
+  offset shadow. Canola yellow is the accent and coral is used for pins.
+- **Type**: Bricolage Grotesque for display and DM Mono for numbers and labels.
+- **Map**: Dominion Land Survey meridians (W4/W5/W6) are drawn as faint dashed lines, a quiet nod
+  to how Albertans actually locate land.
+- **Reveal**: route markers are our own drawings, a shield for core routes and an oval for
+  secondary routes, so the player learns the visual language too.
+- **Layout**: on phones everything sits in a bottom card for one-thumb play. On desktop (≥ 900 px)
+  the card becomes a left panel and the map fills the rest.
+
+**Name suggestion:** "Pin Alberta" works and is clear. If you want something warmer, **"Where in
+Alberta?"** reads well in a share link and says exactly what the game is.
+
+## How highway answers work
+
+Pin **any point on the route**. Distance is measured from the pin to the nearest point on the
+highway line (great-circle distance). A pin within 12 km is a hit and full marks are given within
+5 km; the score falls off smoothly after that. A whole highway is a line, not a point, so asking
+for "the" location would be arbitrary. This rewards knowing the corridor.
+
+## Data sources and licences (full detail in DATA_SOURCES.md)
+
+| Data | Source | Licence |
+|---|---|---|
+| Places (points, generic types) | NRCan CGNDB, Alberta CSV | OGL–Canada |
+| Municipal status and 2025 population | Alberta Municipal Affairs Population List 2025 | OGL–Alberta |
+| Highways, lakes | OpenStreetMap via Overpass | ODbL 1.0 (attribution in-game) |
+| Outline and zones | StatCan 2021 economic regions, from GeoDiscover Alberta census boundaries | OGL–Alberta |
+| Check only | GeoNames CA.zip | CC BY 4.0 |
+
+Nothing is hand-typed. `scripts/build-data.mjs` downloads, filters, clips and simplifies
+everything, and writes `scripts/data-report.json`. The bundled data is about 620 KB raw (places
+133 KB, highways 211 KB, lakes 247 KB, outline 12 KB, zones 16 KB).
+
+## Spot-checks (full output in `scripts/spot-check.txt`)
+
+### Places: CGNDB coordinates vs GeoNames
+
+The maximum difference across the 24-place sample is 3.59 km (Fort McMurray, a large-area
+centroid).
+
+| Place | Type | Lat, lon (bundled) | Δ vs GeoNames | Zone |
+|---|---|---|---|---|
+| **Calmar** | town (CGNDB IAKIL, pop 2,183) | 53.2578, −113.8108 | 1.13 km | Edmonton area |
+| **Pipestone** | hamlet (CGNDB IABLJ, 18-47-26-W4, County of Wetaskiwin) | 53.0536, −113.7947 | 0.00 km | Edmonton area |
+| Calgary | city | 51.0458, −114.0575 | 2.00 km | Calgary area |
+| Edmonton | city | 53.5344, −113.4903 | 2.26 km | Edmonton area |
+| Drumheller | town | 51.4644, −112.7189 | 0.68 km | Central |
+| Canmore | town | 51.0831, −115.3683 | 1.13 km | Rockies & foothills |
+| Lac La Biche | hamlet | 54.7703, −111.9792 | 0.78 km | Northern |
+| Sherwood Park | urban service area | 53.5339, −113.2903 | 2.67 km | Edmonton area |
+
+Calmar and Pipestone are 22.7 km apart.
+
+### Highways: distance from the bundled line to towns on the route (CGNDB points)
+
+All 12 tested routes pass.
+
+| Hwy | Length in AB | Distance to towns on the route | Distance to a town not on it |
+|---|---|---|---|
+| 1 | 532 km | Banff 1.3, Canmore 1.8, Calgary 2.3, Brooks 1.9, Medicine Hat 2.3 km | Edmonton 275 km |
+| 2 | 1,257 km | Cardston 0.2, Fort Macleod 0.2, Airdrie 0.9, Red Deer 3.0, Leduc 1.1 km | Medicine Hat 197 km |
+| 3 | 323 km | Fort Macleod 0.2, Lethbridge 0.8, Taber 0.3, Medicine Hat 2.2 km | Calgary 151 km |
+| 16 | 645 km | Jasper 0.7, Hinton 0.7, Edson 0.1, Vegreville 2.1, Lloydminster 0.0 km | Calgary 281 km |
+| 43 | 494 km | Whitecourt 0.5, Valleyview 0.3, Grande Prairie 6.4 km (bypass) | Red Deer 148 km |
+| 63 | 458 km | Fort McMurray 0.3 km | Calgary 340 km |
+
+Highways 9, 11, 28, 40, 201 and 216 also pass.
+
+### Lakes: the CGNDB point for the name lies inside the OSM polygon
+
+59 of 59 lakes pass, including:
+
+- Pigeon Lake (96.8 km²)
+- Sylvan Lake (42.2 km²)
+- Lake Louise (0.8 km²)
+- Moraine Lake (0.4 km²)
+- Lac la Biche (233.4 km²)
+- Lesser Slave Lake (1,145.5 km²)
+- Lake Athabasca (2,131.7 km², Alberta part only)
+- Cold Lake (249.9 km², Alberta part only)
+- Glenmore Reservoir (point on the shore)
+
+### Highway numbering rules, checked against the data
+
+Computed from every 500–986 relation in OSM:
+
+- **500/600 series**:
+  - Number vs latitude Spearman correlation is **1.00**.
+  - 145 of 153 routes run east–west.
+  - The split between 500s and 600s is at about 52.3°N, near Red Deer.
+- **700/800 series**:
+  - Number vs longitude correlation is **0.997**.
+  - 131 of 144 routes run north–south.
+  - The split is roughly the Calgary–Red Deer–Edmonton line.
+- **Core routes**: there is **no odd/even rule** (odd routes: 17 east–west / 10 north–south; even:
+  17 / 13). The explanation says so instead of inventing one.
+
+## Screenshots
+
+**390 px wide (phone):**
+
+- /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/01-start-390.png
+- /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/02-question-place-390.png
+- /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/03-pin-dropped-390.png
+- /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/04-correct-reveal-calmar-390.png (correct reveal)
+- /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/05-wrong-highway-reveal-390.png (wrong highway, 616, with explanation)
+- /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/06-wrong-core-highway-390.png (wrong highway, 43)
+- /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/07-lake-reveal-390.png
+- /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/08-question-highway-390.png
+- /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/11-round-summary-390.png
+- /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/12-zone-picker-central-390.png (zone picker)
+- /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/13-zone-question-central-390.png (zone-filtered question)
+- /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/14-zone-rockies-highway-reveal-390.png
+
+**Desktop (1440 × 900):**
+
+- /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/09-desktop-start.png
+- /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/10-desktop-highway-reveal.png
+
+## Uncertainties and open points
+
+- **Pipestone**:
+  - The game's Pipestone is the official CGNDB **hamlet** near Calmar.
+  - CGNDB also has a **Pipestone Creek locality** near Wembley/Grande Prairie, which is not in the
+    game.
+  - I confirmed hamlet status from CGNDB only; I found no separate machine-readable official
+    Alberta hamlet list.
+- **Fort McMurray / Sherwood Park**: the label "urban service area" is my choice. CGNDB types them
+  Hamlet and Urban Community.
+- **Dissolved villages**: six dissolved villages (Ferintosh, Galahad, Halkirk, Hythe, Sangudo and
+  Strome) are kept as "former village". The Summer Village of Birch Cove has no CGNDB point, so it
+  is missing.
+- **Zone edges follow StatCan**: Census Division 13 (Whitecourt, Barrhead, Westlock, Athabasca, Lac
+  Ste. Anne) is in StatCan's northern economic region, so it counts as "Northern" rather than
+  "Edmonton area". Calgary area and Edmonton area have only 2–3 lakes each, so their rounds top up
+  from other categories in the zone.
+- **900-series marker**: drawn as a shield because OSM tags 901, 947, 956 and 986 as primary
+  routes. I did not confirm the signage from an official source.
+- **Endpoint wording**: the endpoint phrases are generated from the nearest town (tier 1–3) or the
+  border. A few read as loose but correct:
+  - Hwy 2 "to Peace River" is its northernmost point; the route then swings west and south to end at Grande Prairie.
+  - Hwy 11 "from 70 km southwest of Nordegg" is Saskatchewan River Crossing, which is not a
+    place in the game.
+- **Not tested on a real phone**: pinch-zoom and pan were only exercised in Playwright's mobile
+  emulation.
+- **Rebuilding data**: OpenStreetMap's Overpass servers were often at capacity. The build script
+  retries with backoff, but a fresh `--fresh` build can take a long time. The bundled JSON is
+  committed, so the game itself never needs this.
+- **Licensing if published**: highways and lakes are OSM-derived (ODbL). The in-game credits line
+  carries attribution. If the data files are redistributed separately, they stay under ODbL
+  (share-alike).
+- **Bundle size**: the bundle is one 748 KB JS file (202 KB gzipped), because the data JSON is
+  imported. It could be split into lazily fetched JSON later.

@@ -592,7 +592,8 @@ function zonesOfLines(lines, inZone, step = 1) {
 let bcEdge = null; // vertices of the outline west of 114°W, used to detect routes ending at the BC border
 function isNearBC(pt) {
   if (pt[0] > -114) return false;
-  return bcEdge.some((q) => haversine(pt, q) < 6);
+  for (const [a, b] of bcEdge) if (segDistKm(pt, a, b) < 4) return true;
+  return false;
 }
 
 function summarizeHighway(f, refPlaces) {
@@ -612,12 +613,12 @@ function summarizeHighway(f, refPlaces) {
     for (const p of refPlaces) { const d = haversine(pt, [p.lon, p.lat]); if (d < bd) { bd = d; best = p; } }
     // ends at the provincial edge: name the border rather than a distant town
     const border = pt[1] < 49.03 ? 'the Montana border' : pt[1] > 59.97 ? 'the NWT border' : pt[0] > -110.03 ? 'the Saskatchewan border'
-      : (bd > 8 && isNearBC(pt)) ? 'the BC border' : null;
+      : isNearBC(pt) ? 'the BC border' : null;
     const dir = () => {
       const dy = pt[1] - best.lat, dx = (pt[0] - best.lon) * Math.cos(best.lat * Math.PI / 180);
       return ['east', 'northeast', 'north', 'northwest', 'west', 'southwest', 'south', 'southeast'][((Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) % 8) + 8) % 8];
     };
-    const label = border && bd > 4 ? border : bd <= 4 ? best.name : bd <= 25 ? `near ${best.name}` : `${Math.round(bd / 5) * 5} km ${dir()} of ${best.name}`;
+    const label = border ? border : bd <= 4 ? best.name : bd <= 25 ? `near ${best.name}` : `${Math.round(bd / 5) * 5} km ${dir()} of ${best.name}`;
     return { name: best.name, km: Math.round(bd), label };
   };
   return {
@@ -650,9 +651,18 @@ async function main() {
   const cgnLakes = cgnRows.filter((r) => r['Concise Code'] === 'LAKE');
 
   const { feats: hwFeats, bbByRef } = await buildHighways(clip);
-  bcEdge = (clip.features[0].geometry.type === 'Polygon' ? [clip.features[0].geometry.coordinates] : clip.features[0].geometry.coordinates)
-    .flat(2).filter((q) => q[0] < -114 && q[1] > 49.05 && q[1] < 59.95);
-  const refPlaces = places.filter((p) => p.tier <= 2 || p.type === 'village');
+  // the BC border: the outline ring's run of vertices west of 114°W (between the US and NWT borders)
+  const ring = (clip.features[0].geometry.type === 'Polygon' ? clip.features[0].geometry.coordinates : clip.features[0].geometry.coordinates.sort((a, b) => b[0].length - a[0].length)[0])[0];
+  // keep ring segments west of 114°W, minus those lying along the 49th or 60th parallel (US / NWT borders)
+  bcEdge = [];
+  for (let i = 1; i < ring.length; i++) {
+    const a = ring[i - 1], b = ring[i];
+    if (a[0] > -114 || b[0] > -114) continue;
+    if ((a[1] < 49.001 && b[1] < 49.001) || (a[1] > 59.999 && b[1] > 59.999)) continue;
+    bcEdge.push([a, b]);
+  }
+  // reference towns for describing highway ends and lake locations: everything but small hamlets and summer villages
+  const refPlaces = places.filter((p) => p.tier <= 3 && p.type !== 'summer village');
   const highways = [];
   for (const f of hwFeats) {
     const ref = f.properties.ref, n = +ref;

@@ -21,19 +21,22 @@ const axisWord = { ew: 'east–west', ns: 'north–south', diag: 'diagonally' } 
 export function seriesLabel(h: Highway): string {
   if (h.ref === '1' || h.ref === '16') return 'Trans-Canada';
   if (h.series === 'core') return 'Core 1–216';
+  if (h.series === '900') return '900s';
   return `${h.series}s · secondary`;
 }
 
 export function explainHighway(h: Highway): Explainer {
   const n = +h.ref;
   const lines: string[] = [];
-  const ends = h.from.label === h.to.label ? `around ${h.from.name}` : `from ${h.from.label} to ${h.to.label}`;
+  const ends = h.from.label === h.to.label && h.from.label.endsWith(' border') ? `along ${h.from.label}`
+    : h.from.name === h.to.name && h.from.label.endsWith(h.from.name) && h.to.label.endsWith(h.to.name)
+      ? `around ${h.from.name}` : `from ${h.from.label} to ${h.to.label}`;
   const thisOne = `This one runs ${axisWord[h.axis]}, ${ends}, about ${h.lenKm} km in Alberta.`;
 
   if (h.ref === '201' || h.ref === '216') {
     const other = h.ref === '201' ? '1' : '16';
     const city = h.ref === '201' ? 'Calgary' : 'Edmonton';
-    lines.push(`${h.ref} is a ring-road number: Hwy 2 + Hwy ${other} → 2·${other}.`);
+    lines.push(`${h.ref} is a ring-road number built from two highways: 2 and ${other} → ${h.ref}.`);
     lines.push(`It loops around ${city}, where Highway 2 crosses Highway ${other}.`);
     return { badge: 'Ring road', lines };
   }

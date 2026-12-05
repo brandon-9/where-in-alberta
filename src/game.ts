@@ -167,6 +167,7 @@ export function promptFor(q: Question): { eyebrow: string; title: string; sub?: 
     };
   }
   if (q.kind === 'highways') return { eyebrow: 'highway', title: `Highway ${q.item.ref}`, sub: 'Pin any point on it' };
-  const sameAsPlace = places.some((p) => p.name === q.item.name);
-  return { eyebrow: 'lake', title: q.item.name, sub: sameAsPlace ? '(the lake, not the town)' : 'Pin it on the water' };
+  const twin = places.find((p) => p.name === q.item.name);
+  const twinType = twin ? (twin.type === 'urban service area' || twin.type === 'specialized municipality' ? 'community' : twin.type) : '';
+  return { eyebrow: 'lake', title: q.item.name, sub: twin ? `(the lake, not the ${twinType})` : 'Pin it on the water' };
 }

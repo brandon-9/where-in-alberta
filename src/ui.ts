@@ -13,7 +13,8 @@ export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', 
 export function shieldSVG(hw: Pick<Highway, 'ref' | 'series'>, size = 44): string {
   const n = hw.ref;
   const fs = n.length >= 3 ? 15 : 19;
-  if (hw.series === 'core') {
+  // OSM tags the 900s (901, 947, 956, 986) as primary routes, so they get the shield too
+  if (hw.series === 'core' || hw.series === '900') {
     const tc = n === '1' || n === '16';
     return `<svg class="shield core${tc ? ' tc' : ''}" viewBox="0 0 48 52" width="${size}" height="${(size * 52) / 48}" aria-label="Highway ${n}">
       <path d="M4 6 Q24 0 44 6 L44 26 Q44 42 24 50 Q4 42 4 26 Z" fill="${tc ? 'var(--forest)' : 'var(--paper)'}" stroke="var(--ink)" stroke-width="3" stroke-linejoin="round"/>
@@ -76,5 +77,5 @@ export function blip(kind: 'drop' | 'good' | 'great' | 'bad' | 'tap', enabled: b
 }
 
 export function buzz(ms: number | number[]) {
-  try { navigator.vibrate?.(ms); } catch { /* no haptics */ }
+  try { if ((navigator as Navigator & { userActivation?: { hasBeenActive: boolean } }).userActivation?.hasBeenActive !== false) navigator.vibrate?.(ms); } catch { /* no haptics */ }
 }

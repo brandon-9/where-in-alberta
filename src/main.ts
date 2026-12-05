@@ -61,7 +61,7 @@ function syncInsets() {
     // postcard hero: fit the province into the space above the card
     const card = sheet.querySelector('.sheet-inner:not(.leaving)') as HTMLElement | null;
     map.setInsets({ top: 56, bottom: card ? Math.min(card.offsetHeight + 16, window.innerHeight - 220) : 420, left: 0, right: 0 });
-  } else map.setInsets({ top: 72, bottom: 196, left: 0, right: 0 });
+  } else map.setInsets({ top: 72, bottom: 196, left: 0, right: 56 }); // keep the NE corner clear of the zoom buttons
   map.layout();
 }
 
