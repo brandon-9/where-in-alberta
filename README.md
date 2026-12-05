@@ -13,8 +13,8 @@ answer is revealed with the distance you were off and a score.
   miss, a short explainer shows how Alberta's numbering works for that highway.
 - **Lakes**: the largest lakes and reservoirs plus well-known smaller ones. A pin on the water
   scores 0 km; otherwise distance is measured to the nearest shore.
-- **The map** shows the unlabelled road network as quiet context (core routes always, 500–986 routes
-  once zoomed in). Each reveal frames your pin and the answer and fades in a few nearby towns.
+- **The map** shows unlabelled context: lakes, the road network (core routes always, 500–986 routes
+  once zoomed in) and town dots (cities always, smaller places as you zoom in). Each reveal frames your pin and the answer and fades in a few nearby towns.
 - **Regions**: practise All Alberta or one zone (Southern, Calgary area, Central, Edmonton area,
   Rockies & foothills, Northern), built from Statistics Canada economic regions.
 - Progress (best scores, streaks, what you keep missing) is stored in `localStorage` only and the
@@ -45,7 +45,7 @@ npm run check:data   # spot-checks against GeoNames, known highway towns and CGN
 
 `npm run screenshots` (with `npm run dev` running) captures the evidence screenshots in
 `screenshots/` using Playwright. To reproduce a specific state, use URL hooks:
-`?q=calmar&pin=53.27,-113.83&reveal=1`, `?q=hwy:628&pin=50.9,-113.3&reveal=1`, `?zone=central`.
+`?q=calmar&pin=53.27,-113.83&reveal=1`, `?q=calmar&view=53.45,-113.55,6` (zoomed question), `?q=hwy:628&pin=50.9,-113.3&reveal=1`, `?zone=central`.
 
 ## Tech
 

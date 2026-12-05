@@ -20,6 +20,8 @@ const shots = [
   ['06-wrong-core-highway-390', '?q=hwy:43&level=1&pin=53.2,-111.2&reveal=1', phone, 4200],
   ['07-lake-reveal-390', '?q=lake:pigeon lake&level=1&pin=53.3,-114.4&reveal=1', phone, 3600],
   ['08-question-highway-390', '?q=hwy:881&level=3', phone, 1200],
+  ['15-question-place-zoomed-edmonton-390', '?q=calmar&level=2&view=53.45,-113.55,6', phone, 2000],
+  ['16-question-lake-390', '?q=lake:pigeon lake&level=1', phone, 1200],
   ['12-zone-picker-central-390', '?zone=central', phone, 1800],
   ['13-zone-question-central-390', '?zone=central&mode=places&level=2&play=1', phone, 1800],
   ['14-zone-rockies-highway-reveal-390', '?zone=rockies&q=hwy:40&level=2&pin=52.0,-115.3&reveal=1', phone, 4200],

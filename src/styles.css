@@ -56,6 +56,18 @@ button:focus-visible { outline: 3px solid var(--canola); outline-offset: 3px; }
 .graticule { fill: none; stroke: #d9c79d; stroke-width: 0.8px; stroke-dasharray: 1 5; stroke-linecap: round; }
 .meridian { fill: none; stroke: #cdb684; stroke-width: 1.2px; stroke-dasharray: 6 6; }
 
+/* base lakes: every bundled lake, unlabelled, one soft style (the answer looks like the rest) */
+.base-dots, .base-lakes { pointer-events: none; }
+.base-lake { fill: #a9cfe6; stroke: #8dbbd8; stroke-width: 0.6px; opacity: .75; }
+/* town dots: one path per tier, constant screen size; lower tiers appear as you zoom in */
+.base-dot { fill: none; stroke: #6f7f7a; stroke-linecap: round; opacity: 0; transition: opacity .3s; }
+.base-dot.t1 { stroke-width: 6px; opacity: .55; }
+.base-dot.t2 { stroke-width: 3.8px; }
+.base-dot.t3 { stroke-width: 3px; }
+.base-dot.t4 { stroke-width: 2.4px; }
+[data-zl='1'] .base-dot.t2, [data-zl='2'] .base-dot.t2, [data-zl='3'] .base-dot.t2 { opacity: .5; }
+[data-zl='2'] .base-dot.t3, [data-zl='3'] .base-dot.t3 { opacity: .45; }
+[data-zl='3'] .base-dot.t4 { opacity: .4; }
 /* road network: always on, unlabelled, quieter than zone edges, pins and the answer */
 .roads { pointer-events: none; }
 .road { fill: none; stroke-linecap: round; stroke-linejoin: round; }

@@ -2,7 +2,7 @@ import { geoPath, geoTransverseMercator, geoGraticule, type GeoProjection, type 
 import { select, pointer, type Selection } from 'd3-selection';
 import { zoom, zoomIdentity, type ZoomBehavior, type ZoomTransform } from 'd3-zoom';
 import 'd3-transition';
-import type { FeatureCollection, Geometry, MultiLineString } from 'geojson';
+import type { FeatureCollection, Geometry, MultiLineString, MultiPolygon } from 'geojson';
 import type { LonLat, Question, Result, Zone } from './types';
 import { bboxOf } from './geo';
 import { shieldSVG } from './ui';
@@ -39,6 +39,9 @@ export class MapView {
   private trailGroup: SVGGElement;
   private zoneGroup!: SVGGElement;
   private roadGroup!: SVGGElement;
+  private lakeGroup!: SVGGElement;
+  private dotGroup!: SVGGElement;
+  private dotEls: { el: SVGPathElement; pts: LonLat[] }[] = [];
   private zone: Zone | null = null;
 
   constructor(host: HTMLElement, outline: FeatureCollection) {
@@ -82,9 +85,15 @@ export class MapView {
     for (const lon of [-114, -118]) {
       this.addPath(clipG, { type: 'LineString', coordinates: Array.from({ length: 23 }, (_, i) => [lon, 48.5 + i * 0.55]) }, 'meridian');
     }
+    this.lakeGroup = document.createElementNS(SVGNS, 'g');
+    this.lakeGroup.classList.add('base-lakes');
+    clipG.appendChild(this.lakeGroup);
     this.roadGroup = document.createElementNS(SVGNS, 'g');
     this.roadGroup.classList.add('roads');
     clipG.appendChild(this.roadGroup);
+    this.dotGroup = document.createElementNS(SVGNS, 'g');
+    this.dotGroup.classList.add('base-dots');
+    clipG.appendChild(this.dotGroup);
     this.zoneGroup = document.createElementNS(SVGNS, 'g');
     this.zoneGroup.classList.add('zones');
     clipG.appendChild(this.zoneGroup);
@@ -130,6 +139,37 @@ export class MapView {
   onTap(fn: (p: LonLat) => void) { this.tapHandler = fn; }
 
   /**
+   * Unlabelled base layers. Lakes: every bundled lake in one filled path, identical styling, so the
+   * answer to a lake question looks exactly like its neighbours until the reveal draws on top.
+   * Towns: one path per tier; each place is a zero-length round-capped stroke with a non-scaling
+   * width, so every dot of a tier is the same screen size at any zoom and the answer dot is just
+   * another point in its tier's path (no element of its own, nothing to hit-test, no animation).
+   */
+  setBase(lakes: MultiPolygon, dotsByTier: Map<number, LonLat[]>) {
+    this.lakeGroup.innerHTML = '';
+    this.dotGroup.innerHTML = '';
+    this.geoEls = this.geoEls.filter(({ el }) => el.isConnected);
+    this.addPath(this.lakeGroup, lakes, 'base-lake');
+    this.dotEls = [];
+    for (const tier of [...dotsByTier.keys()].sort((a, b) => b - a)) { // biggest tier drawn last (on top)
+      const el = document.createElementNS(SVGNS, 'path');
+      el.setAttribute('class', `base-dot t${tier}`);
+      el.setAttribute('vector-effect', 'non-scaling-stroke');
+      this.dotGroup.appendChild(el);
+      this.dotEls.push({ el, pts: dotsByTier.get(tier)! });
+    }
+    this.drawDots();
+  }
+
+  private drawDots() {
+    for (const { el, pts } of this.dotEls) {
+      let d = '';
+      for (const p of pts) { const xy = this.projection(p); if (xy) d += `M${xy[0].toFixed(1)} ${xy[1].toFixed(1)}h0`; }
+      el.setAttribute('d', d);
+    }
+  }
+
+  /**
    * Unlabelled road network as quiet context: one path per class (two DOM nodes in all, no pointer
    * events), every route drawn identically within its class so nothing hints at a question's answer.
    * The 500–986 class only shows once zoomed in (CSS keyed on data-zoomed, set in applyTransform).
@@ -152,6 +192,7 @@ export class MapView {
     const { top, bottom, left, right } = this.insets;
     this.projection.fitExtent([[pad + left, top + pad], [w - pad - right, Math.max(top + 120, h - bottom - pad)]], this.outline);
     for (const { el, geom } of this.geoEls) el.setAttribute('d', this.path(geom as never) || '');
+    this.drawDots();
     this.zoomer.translateExtent([[-w * 0.5, -h * 0.5], [w * 1.5, h * 1.5]]).extent([[0, 0], [w, h]]);
     this.applyTransform();
   }
@@ -181,6 +222,9 @@ export class MapView {
     this.host.style.setProperty('--zoom', String(this.t.k));
     const zoomedIn = this.t.k >= 1.8 ? '1' : '0';
     if (this.host.dataset.zoomed !== zoomedIn) this.host.dataset.zoomed = zoomedIn;
+    // town dots: tier 1 always, tier 2 from 1.8×, tier 3 from 3×, tier 4 from 5×
+    const zl = String(this.t.k >= 5 ? 3 : this.t.k >= 3 ? 2 : this.t.k >= 1.8 ? 1 : 0);
+    if (this.host.dataset.zl !== zl) this.host.dataset.zl = zl;
   }
 
   // ---------------------------------------------------------------- markers
@@ -278,6 +322,14 @@ export class MapView {
       }
     }
     this.resetView(duration);
+  }
+
+  /** Centre the visible map area on a point at zoom factor k (used by the ?view= screenshot hook). */
+  zoomTo(at: LonLat, k: number, duration = 600) {
+    const w = this.host.clientWidth, h = this.host.clientHeight, ins = this.insets;
+    const [x, y] = this.projection(at)!;
+    const cx = ins.left + (w - ins.left - ins.right) / 2, cy = ins.top + (h - ins.top - ins.bottom) / 2;
+    this.svg.transition().duration(duration).call(this.zoomer.transform as never, zoomIdentity.translate(cx - k * x, cy - k * y).scale(k));
   }
 
   zoomBy(f: number) {

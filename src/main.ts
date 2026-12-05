@@ -41,6 +41,9 @@ const map = new MapView(mapHost, outlineFC);
     coordinates: highways.filter((hw) => cls(hw.series)).flatMap((hw) => hw.geometry.type === 'LineString' ? [hw.geometry.coordinates] : hw.geometry.coordinates),
   });
   map.setRoads(lines((s) => s === 'core'), lines((s) => s !== 'core'));
+  const dots = new Map<number, LonLat[]>();
+  for (const p of places) { if (!dots.has(p.tier)) dots.set(p.tier, []); dots.get(p.tier)!.push([p.lon, p.lat]); }
+  map.setBase({ type: 'MultiPolygon', coordinates: lakes.flatMap((l) => l.geometry.type === 'Polygon' ? [l.geometry.coordinates] : l.geometry.coordinates) }, dots);
 }
 
 // tiny locator map for the reveal card: where in Alberta is this?
@@ -501,6 +504,12 @@ async function boot() {
   if (q) {
     const first = findQuestion(q);
     startRound(first);
+    const view = params.get('view'); // ?view=lat,lon,zoom: e.g. show the map zoomed in during a question
+    if (view) {
+      const [lat, lon, k] = view.split(',').map(Number);
+      await wait(700);
+      map.zoomTo([lon, lat], k);
+    }
     const pin = params.get('pin');
     if (pin) {
       const [lat, lon] = pin.split(',').map(Number);

@@ -37,6 +37,26 @@ It shows km off, a counting-up score and a mini locator map.
     zoomed in that a 500–986 answer is among the fainter lines. The question's own oval marker
     already says that.
   - Road numbers appear only on reveal, with the existing shield or oval marker.
+- **Town dots and lakes**: always drawn, unlabelled, in every mode.
+  - **Layer order**: land and survey grid, then lakes, roads, town dots, the zone overlay, and finally
+    the game marks (trail, answer, pins, labels).
+  - **Lakes**: all 59 bundled lakes in one soft-blue path with a single style. In lake mode the answer
+    lake looks exactly like the others until the reveal draws its highlight on top, which is
+    unchanged.
+  - **Dots**: all 690 places, one SVG path per difficulty tier. Each place is a zero-length
+    round-capped stroke with a non-scaling width, so every dot in a tier is identical and keeps its
+    screen size at any zoom.
+    - The answer is just another point in its tier's path. It has no element, order, animation or
+      hit area of its own.
+    - Sizes: cities and big towns 6 px, towns 3.8 px, villages and prominent hamlets 3 px, other
+      hamlets and summer villages 2.4 px.
+    - Tier 1 shows at all zoom levels, tier 2 from 1.8×, tier 3 from 3× and tier 4 from 5×.
+  - **Taps and speed**: both layers have `pointer-events: none`, so taps pass straight to the map and
+    the pin lands exactly where you tap; a full round played by taps passes. Zooming in and out with
+    4× CPU throttling at DPR 3 held 16.7 ms per frame (median and 95th percentile).
+  - **Give-away note**: as the owner asked, the dots mean a place question's answer is always one of
+    the dots of its tier once you are zoomed in far enough. They show where towns are, not which
+    one is the answer.
 
 - **Categories**: three categories, playable alone or as a 10-question **Mix** (5 places,
   3 highways, 2 lakes).
@@ -198,7 +218,7 @@ Computed from every 500–986 relation in OSM:
 **390 px wide (phone):**
 
 - /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/01-start-390.png (start screen: new name, roads)
-- /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/02-question-place-390.png (place question with roads)
+- /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/02-question-place-390.png (place question, whole province: roads, lakes, city dots)
 - /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/03-pin-dropped-390.png
 - /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/04-correct-reveal-calmar-390.png (place reveal: framing and context labels)
 - /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/05-wrong-highway-reveal-390.png (wrong highway, 616, with explanation)
@@ -206,6 +226,8 @@ Computed from every 500–986 relation in OSM:
 - /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/07-lake-reveal-390.png (lake reveal: framing and context labels)
 - /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/08-question-highway-390.png (highway question with roads; the answer is not distinguishable)
 - /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/11-round-summary-390.png
+- /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/15-question-place-zoomed-edmonton-390.png (place question zoomed in near Edmonton: all dot tiers, lakes, roads)
+- /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/16-question-lake-390.png (lake question: the answer lake looks like every other lake)
 - /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/12-zone-picker-central-390.png (zone picker)
 - /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/13-zone-question-central-390.png (zone-filtered question; zoomed in, so the 500–986 roads show)
 - /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/14-zone-rockies-highway-reveal-390.png
