@@ -70,7 +70,8 @@ function miniMap(q: Question): string {
   return `<svg class="mini" viewBox="-3 -3 52 78" width="52" height="78" aria-hidden="true"><path d="${miniOutline}" fill="var(--paper-2)" stroke="var(--ink)" stroke-width="1.5"/>${mark}</svg>`;
 }
 const kindIcon = (q: Question) => (q.kind === 'highways' ? '🛣️' : q.kind === 'lakes' ? '🌊' : '📍');
-const desktop = () => window.matchMedia('(min-width: 900px)').matches;
+// side-panel layout: desktop, and phones held sideways (must match the CSS media query)
+const desktop = () => window.matchMedia('(min-width: 900px), (orientation: landscape) and (max-height: 520px)').matches;
 
 function syncInsets() {
   if (desktop()) map.setInsets({ top: 76, bottom: 0, left: sheet.offsetWidth + 40, right: 0 });
@@ -529,6 +530,17 @@ async function boot() {
     return;
   }
   if (params.has('play')) { toMenu(); await wait(300); startRound(); return; }
+  if (params.has('summary')) { // QA hook: jump to a finished round's summary with made-up guesses
+    startRound(params.get('first') ? findQuestion(params.get('first')!) : null);
+    results = round.map((q, i) => {
+      const at: LonLat = q.kind === 'places' ? [q.item.lon, q.item.lat] : (q.item.geometry.type === 'LineString' ? q.item.geometry.coordinates[0] : q.item.geometry.type === 'MultiLineString' ? q.item.geometry.coordinates[0][0] : q.item.geometry.type === 'Polygon' ? q.item.geometry.coordinates[0][0] : q.item.geometry.coordinates[0][0][0]) as LonLat;
+      return scoreGuess(q, [at[0] + (i % 3) * 0.4, at[1] + (i % 2) * 0.3]);
+    });
+    total = results.reduce((a, r) => a + r.score, 0);
+    idx = round.length - 1;
+    summary();
+    return;
+  }
   toMenu();
 }
 boot();

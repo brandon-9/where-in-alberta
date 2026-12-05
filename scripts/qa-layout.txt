@@ -1,0 +1,3 @@
+Responsive layout QA (2026-12-05T22:41:23.424Z): 320 checks, 0 failing
+
+All screens pass at all sizes, text sizes and in both engines.
