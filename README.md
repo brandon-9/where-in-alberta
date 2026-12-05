@@ -1,4 +1,6 @@
-# Pin Alberta
+# Where in Alberta?
+
+(Repository and folder name: `pin-alberta`.)
 
 A mobile-first browser game for learning where Alberta's places, highways and lakes are.
 We name a town, hamlet, highway or lake; you drop a pin on a blank map of the province; the
@@ -11,6 +13,8 @@ answer is revealed with the distance you were off and a score.
   miss, a short explainer shows how Alberta's numbering works for that highway.
 - **Lakes**: the largest lakes and reservoirs plus well-known smaller ones. A pin on the water
   scores 0 km; otherwise distance is measured to the nearest shore.
+- **The map** shows the unlabelled road network as quiet context (core routes always, 500–986 routes
+  once zoomed in). Each reveal frames your pin and the answer and fades in a few nearby towns.
 - **Regions**: practise All Alberta or one zone (Southern, Calgary area, Central, Edmonton area,
   Rockies & foothills, Northern), built from Statistics Canada economic regions.
 - Progress (best scores, streaks, what you keep missing) is stored in `localStorage` only and the

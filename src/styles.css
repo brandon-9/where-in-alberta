@@ -1,4 +1,4 @@
-/* Pin Alberta: "prairie postcard" theme.
+/* Where in Alberta?: "prairie postcard" theme.
    Alberta as a cream paper cut-out on a deep evening-sky teal, chunky grotesque type,
    canola-yellow calls to action, hard offset shadows like a printed postcard. */
 
@@ -56,6 +56,13 @@ button:focus-visible { outline: 3px solid var(--canola); outline-offset: 3px; }
 .graticule { fill: none; stroke: #d9c79d; stroke-width: 0.8px; stroke-dasharray: 1 5; stroke-linecap: round; }
 .meridian { fill: none; stroke: #cdb684; stroke-width: 1.2px; stroke-dasharray: 6 6; }
 
+/* road network: always on, unlabelled, quieter than zone edges, pins and the answer */
+.roads { pointer-events: none; }
+.road { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.road-core { stroke: #b99a6b; stroke-width: 1.2px; opacity: .5; }
+.road-minor { stroke: #c9b28a; stroke-width: 0.8px; opacity: 0; transition: opacity .35s; }
+[data-zoomed='1'] .road-minor { opacity: .32; }
+[data-zoomed='1'] .road-core { stroke-width: 1.4px; opacity: .42; }
 .zone-dim { fill: #9fb4b4; opacity: 0.55; stroke: none; animation: dimIn .6s ease-out both; }
 .zone-edge { fill: none; stroke: var(--ink); stroke-width: 2px; stroke-dasharray: 2 5; stroke-linecap: round; opacity: .7; animation: fadeIn .6s both; }
 @keyframes dimIn { from { opacity: 0; } }
@@ -91,6 +98,18 @@ button:focus-visible { outline: 3px solid var(--canola); outline-offset: 3px; }
 .answer-shield { position: absolute; transform-origin: center; left: -22px; top: -24px; filter: drop-shadow(2px 3px 0 var(--ink)); }
 .answer-label { position: absolute; left: 16px; top: -40px; white-space: nowrap; background: var(--ink); color: var(--paper); font-weight: 700; font-size: 14px; padding: 4px 10px 5px; border-radius: 10px; box-shadow: 2px 3px 0 rgba(0,0,0,.25); transform-origin: 0 100%; }
 .marker.label { z-index: 4; }
+.answer-label.flip { left: auto; right: 16px; transform-origin: 100% 100%; }
+/* reveal context: faint nearby-town / already-revealed labels, fade in after the answer */
+.marker.ref { z-index: 1; pointer-events: none; opacity: 0; animation: ref-in .6s ease-out forwards; }
+.ref-dot { position: absolute; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%; background: var(--ink-soft); opacity: .55; }
+.ref-dot.hw { background: var(--road); border-radius: 1px; }
+.ref-dot.lake { background: var(--lake-dark); }
+.ref-label { position: absolute; left: 7px; top: -9px; white-space: nowrap; font-size: 11.5px; font-weight: 600; letter-spacing: .01em; color: var(--ink-soft); opacity: .7;
+  text-shadow: 0 0 3px var(--paper), 0 0 3px var(--paper), 0 0 6px var(--paper); }
+.ref-label.l { left: auto; right: 7px; }
+.ref-label.a { left: 0; top: -25px; transform: translateX(-50%); }
+.ref-label.b { left: 0; top: 6px; transform: translateX(-50%); }
+@keyframes ref-in { from { opacity: 0; } to { opacity: 1; } }
 
 /* ------------------------------------------------------------ HUD */
 .hud {
@@ -105,6 +124,7 @@ button:focus-visible { outline: 3px solid var(--canola); outline-offset: 3px; }
 .hud > * { pointer-events: auto; }
 .brand { display: flex; align-items: center; gap: 8px; font-size: 20px; letter-spacing: -0.02em; }
 .brand b { font-weight: 800; color: var(--canola); }
+.brand-tag { font-family: var(--font-mono); font-size: 12px; text-transform: uppercase; letter-spacing: .14em; opacity: .8; }
 .mini-pin svg { width: 22px; height: 28px; display: block; }
 .hud-home { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 14px; background: rgba(255,255,255,.08); transition: transform .15s; }
 .hud-home:active { transform: scale(.92); }

@@ -2,7 +2,7 @@ import { geoPath, geoTransverseMercator, geoGraticule, type GeoProjection, type 
 import { select, pointer, type Selection } from 'd3-selection';
 import { zoom, zoomIdentity, type ZoomBehavior, type ZoomTransform } from 'd3-zoom';
 import 'd3-transition';
-import type { FeatureCollection, Geometry } from 'geojson';
+import type { FeatureCollection, Geometry, MultiLineString } from 'geojson';
 import type { LonLat, Question, Result, Zone } from './types';
 import { bboxOf } from './geo';
 import { shieldSVG } from './ui';
@@ -11,6 +11,9 @@ const SVGNS = 'http://www.w3.org/2000/svg';
 type Insets = { top: number; bottom: number; left: number; right: number };
 
 interface Marker { el: HTMLElement; at: LonLat }
+
+/** A faint context label shown on reveal (a nearby bigger town, or something already revealed this round). */
+export interface RefLabel { at: LonLat; name: string; kind: 'place' | 'hw' | 'lake'; trail?: boolean; side?: 'r' | 'l' | 'a' | 'b' }
 
 export class MapView {
   readonly host: HTMLElement;
@@ -35,6 +38,7 @@ export class MapView {
   private revealGroup: SVGGElement;
   private trailGroup: SVGGElement;
   private zoneGroup!: SVGGElement;
+  private roadGroup!: SVGGElement;
   private zone: Zone | null = null;
 
   constructor(host: HTMLElement, outline: FeatureCollection) {
@@ -78,6 +82,9 @@ export class MapView {
     for (const lon of [-114, -118]) {
       this.addPath(clipG, { type: 'LineString', coordinates: Array.from({ length: 23 }, (_, i) => [lon, 48.5 + i * 0.55]) }, 'meridian');
     }
+    this.roadGroup = document.createElementNS(SVGNS, 'g');
+    this.roadGroup.classList.add('roads');
+    clipG.appendChild(this.roadGroup);
     this.zoneGroup = document.createElementNS(SVGNS, 'g');
     this.zoneGroup.classList.add('zones');
     clipG.appendChild(this.zoneGroup);
@@ -122,6 +129,18 @@ export class MapView {
 
   onTap(fn: (p: LonLat) => void) { this.tapHandler = fn; }
 
+  /**
+   * Unlabelled road network as quiet context: one path per class (two DOM nodes in all, no pointer
+   * events), every route drawn identically within its class so nothing hints at a question's answer.
+   * The 500–986 class only shows once zoomed in (CSS keyed on data-zoomed, set in applyTransform).
+   */
+  setRoads(core: MultiLineString, secondary: MultiLineString) {
+    this.roadGroup.innerHTML = '';
+    this.geoEls = this.geoEls.filter(({ el }) => el.isConnected);
+    this.addPath(this.roadGroup, secondary, 'road road-minor');
+    this.addPath(this.roadGroup, core, 'road road-core');
+  }
+
   setInsets(i: Partial<Insets>) { this.insets = { ...this.insets, ...i }; }
 
   /** Fit the projection to the host box (excluding the top bar); called on resize. */
@@ -160,6 +179,8 @@ export class MapView {
       l.setAttribute('x2', String(x2)); l.setAttribute('y2', String(y2));
     }
     this.host.style.setProperty('--zoom', String(this.t.k));
+    const zoomedIn = this.t.k >= 1.8 ? '1' : '0';
+    if (this.host.dataset.zoomed !== zoomedIn) this.host.dataset.zoomed = zoomedIn;
   }
 
   // ---------------------------------------------------------------- markers
@@ -209,20 +230,33 @@ export class MapView {
   get guess(): LonLat | null { return this.guessMarker?.at ?? null; }
 
   // ---------------------------------------------------------------- view
-  fitBounds(b: [number, number, number, number], opts: { duration?: number; maxK?: number; insets?: Partial<Insets> } = {}) {
+  /**
+   * Animate the view to frame a lon/lat box. `pad` is screen padding per side; `minSpanKm` caps the zoom
+   * so the visible map is never narrower than that many km. Returns the target transform.
+   */
+  fitBounds(b: [number, number, number, number], opts: { duration?: number; maxK?: number; insets?: Partial<Insets>; pad?: number; minSpanKm?: number } = {}): ZoomTransform {
     const ins = { ...this.insets, ...(opts.insets || {}) };
     const w = this.host.clientWidth, h = this.host.clientHeight;
+    const pad = opts.pad ?? 28;
     const pts: LonLat[] = [];
     for (let i = 0; i <= 4; i++) for (let j = 0; j <= 4; j++) pts.push([b[0] + ((b[2] - b[0]) * i) / 4, b[1] + ((b[3] - b[1]) * j) / 4]);
     const xy = pts.map((p) => this.projection(p)!);
     const x0 = Math.min(...xy.map((p) => p[0])), x1 = Math.max(...xy.map((p) => p[0]));
     const y0 = Math.min(...xy.map((p) => p[1])), y1 = Math.max(...xy.map((p) => p[1]));
-    const availW = w - ins.left - ins.right - 56, availH = h - ins.top - ins.bottom - 56;
-    let k = Math.min(availW / Math.max(1, x1 - x0), availH / Math.max(1, y1 - y0));
+    const viewW = w - ins.left - ins.right, viewH = h - ins.top - ins.bottom;
+    let k = Math.min((viewW - 2 * pad) / Math.max(1, x1 - x0), (viewH - 2 * pad) / Math.max(1, y1 - y0));
+    if (opts.minSpanKm) {
+      // projected px per km at k = 1, measured north–south at the box centre (TM is near-conformal)
+      const c: LonLat = [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2];
+      const a = this.projection([c[0], c[1] - 0.25])!, z = this.projection([c[0], c[1] + 0.25])!;
+      const pxPerKm = Math.hypot(z[0] - a[0], z[1] - a[1]) / (0.5 * 111.2);
+      k = Math.min(k, viewW / (opts.minSpanKm * pxPerKm));
+    }
     k = Math.max(1, Math.min(opts.maxK ?? 8, k));
-    const cx = ins.left + (w - ins.left - ins.right) / 2, cy = ins.top + (h - ins.top - ins.bottom) / 2;
+    const cx = ins.left + viewW / 2, cy = ins.top + viewH / 2;
     const t = zoomIdentity.translate(cx - k * ((x0 + x1) / 2), cy - k * ((y0 + y1) / 2)).scale(k);
     this.svg.transition().duration(opts.duration ?? 750).call(this.zoomer.transform as never, t);
+    return t;
   }
 
   /** Frame the map on the current zone (or the whole province). */
@@ -251,17 +285,22 @@ export class MapView {
   }
 
   // ---------------------------------------------------------------- reveal
-  async reveal(r: Result, label: string): Promise<void> {
+  async reveal(r: Result, label: string, refs: RefLabel[] = []): Promise<void> {
     this.tapEnabled = false;
     const q = r.q;
     const g = q.kind === 'places' ? ({ type: 'Point', coordinates: [q.item.lon, q.item.lat] } as Geometry) : q.item.geometry;
+    const anchor: LonLat = q.kind === 'places' ? [q.item.lon, q.item.lat] : r.nearest;
+    // frame the answer and the player's pin together, but never closer than ~150 km across
+    // (120 km for lakes) so towns, other features or the provincial edge give context
     const b = bboxOf(g);
     const bb: [number, number, number, number] = [Math.min(b[0], r.guess[0]), Math.min(b[1], r.guess[1]), Math.max(b[2], r.guess[0]), Math.max(b[3], r.guess[1])];
-    // keep some province context in view: at least ~2.4° of longitude × 1.4° of latitude
-    const cx = (bb[0] + bb[2]) / 2, cy = (bb[1] + bb[3]) / 2;
-    const minW = q.kind === 'lakes' ? 0.75 : 1.2, minH = q.kind === 'lakes' ? 0.45 : 0.7;
-    const hw = Math.max((bb[2] - bb[0]) / 2 + 0.15, minW), hh = Math.max((bb[3] - bb[1]) / 2 + 0.1, minH);
-    this.fitBounds([cx - hw, cy - hh, cx + hw, cy + hh], { maxK: 6 });
+    const t = this.fitBounds(bb, { pad: 52, minSpanKm: q.kind === 'lakes' ? 120 : 150, maxK: 30, duration: 900 });
+    // put the answer label on the left when the player's pin would sit under it
+    const textLen = label.replace(/<[^>]+>|&[a-z#0-9]+;/g, 'x').length;
+    const [ax0, ay0] = t.apply(this.projection(anchor)!), [gx0, gy0] = t.apply(this.projection(r.guess)!);
+    const flip = gx0 + 17 > ax0 + 14 && gx0 - 17 < ax0 + 38 + textLen * 9.5 && gy0 - 46 < ay0 - 11 && gy0 + 3 > ay0 - 42;
+    const picked = this.pickRefs(refs, t, anchor, r.guess, textLen, flip, r.km > 0.5 ? r.nearest : null);
+    await wait(750);
     await wait(650);
 
     if (q.kind === 'highways') {
@@ -281,8 +320,12 @@ export class MapView {
       this.addMarker([q.item.lon, q.item.lat], `<div class="answer-dot pop"><span class="ripple"></span><span class="ripple r2"></span><span class="star">★</span></div>`, 'answer');
       await wait(350);
     }
-    const lbl = this.addMarker(q.kind === 'places' ? [q.item.lon, q.item.lat] : r.nearest, `<div class="answer-label pop">${label}</div>`, 'label');
+    const lbl = this.addMarker(q.kind === 'places' ? [q.item.lon, q.item.lat] : r.nearest, `<div class="answer-label pop${flip ? ' flip' : ''}">${label}</div>`, 'label');
     lbl.el.style.zIndex = '4';
+    picked.forEach((ref, i) => {
+      const m = this.addMarker(ref.at, `<div class="ref-dot ${ref.kind}"></div><div class="ref-label ${ref.side}">${ref.name}</div>`, 'ref');
+      m.el.style.animationDelay = `${250 + i * 120}ms`;
+    });
 
     if (r.km > 0.5) {
       const line = document.createElementNS(SVGNS, 'line');
@@ -292,6 +335,55 @@ export class MapView {
       this.connector = { el: line, a: r.guess, b: r.nearest };
       this.applyTransform();
     }
+  }
+
+  /**
+   * Choose up to 4 faint context labels that will be on screen once the view settles: already-revealed
+   * trail items first, then the given places in priority order, skipping any that would collide with
+   * the answer, its label, the player's pin or each other.
+   */
+  private pickRefs(refs: RefLabel[], t: ZoomTransform, anchor: LonLat, guess: LonLat, textLen: number, flip: boolean, connectorTo: LonLat | null): RefLabel[] {
+    const w = this.host.clientWidth, h = this.host.clientHeight, ins = this.insets;
+    const at = (p: LonLat) => t.apply(this.projection(p)!);
+    type Box = [number, number, number, number];
+    const hit = (a: Box, c: Box) => a[0] < c[2] && c[0] < a[2] && a[1] < c[3] && c[1] < a[3];
+    const [ax, ay] = at(anchor), [gx, gy] = at(guess);
+    const labelW = 24 + textLen * 9.5;
+    const taken: Box[] = [
+      [ax - 17, ay - 17, ax + 17, ay + 17], // answer dot / route shield
+      flip ? [ax - 14 - labelW, ay - 42, ax - 14, ay - 11] : [ax + 14, ay - 42, ax + 14 + labelW, ay - 11], // answer label (CSS: left/right 16px, top -40px)
+      [gx - 17, gy - 46, gx + 17, gy + 3], // player's pin (34 × 44, tip on the point)
+    ];
+    // the dotted guess→answer connector: sample it so labels don't sit on the line
+    const line: [number, number][] = [];
+    if (connectorTo) {
+      const [cx, cy] = at(connectorTo);
+      const n = Math.max(2, Math.ceil(Math.hypot(cx - gx, cy - gy) / 6));
+      for (let i = 0; i <= n; i++) line.push([gx + ((cx - gx) * i) / n, gy + ((cy - gy) * i) / n]);
+    }
+    const free = (b: Box) =>
+      b[0] >= ins.left + 4 && b[2] <= w - ins.right - 4 && b[1] >= ins.top + 4 && b[3] <= h - ins.bottom - 4 &&
+      !taken.some((o) => hit(o, b)) && !line.some(([x, y]) => x > b[0] && x < b[2] && y > b[1] && y < b[3]);
+    const out: RefLabel[] = [];
+    const ordered = [...refs.filter((r) => r.trail), ...refs.filter((r) => !r.trail)];
+    for (const ref of ordered) {
+      if (out.length >= 4 || (!ref.trail && out.filter((o) => !o.trail).length >= 3)) continue;
+      const [x, y] = at(ref.at);
+      const dot: Box = [x - 5, y - 5, x + 5, y + 5];
+      if (!free(dot)) continue;
+      const tw = ref.name.replace(/&[a-z#0-9]+;/g, 'x').length * 6.6 + 4;
+      const sides: [NonNullable<RefLabel['side']>, Box][] = [
+        ['r', [x + 5, y - 9, x + 7 + tw, y + 9]],
+        ['l', [x - 7 - tw, y - 9, x - 5, y + 9]],
+        ['a', [x - tw / 2, y - 25, x + tw / 2, y - 6]],
+        ['b', [x - tw / 2, y + 6, x + tw / 2, y + 25]],
+      ];
+      const ok = sides.find(([, b]) => free(b));
+      if (!ok) continue;
+      taken.push(dot, ok[1]);
+      out.push({ ...ref, side: ok[0] });
+    }
+    return out;
   }
 
   /** Keep a faint version of the last answer on the map ("your trail") and clear the rest. */

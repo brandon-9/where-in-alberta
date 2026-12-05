@@ -1,4 +1,7 @@
-# Pin Alberta: first playable report
+# Where in Alberta?: first playable report
+
+The game is named **Where in Alberta?** (the owner's choice). The repository and folder keep the
+name `pin-alberta`.
 
 ## What was built
 
@@ -6,6 +9,34 @@ A mobile-first browser game. The player gets a question ("Where is Calmar?", "Fi
 "Where is Pigeon Lake?") and drops a pin on a blank map of Alberta. The reveal then animates the
 answer: the pin drops, the town gets a star ripple, the highway draws itself or the lake fades in.
 It shows km off, a counting-up score and a mini locator map.
+
+- **Reveal framing**:
+  - The main map animates to frame both the player's pin and the answer with padding.
+  - It never zooms closer than about **150 km across** (120 km for lakes), so there is always
+    context.
+- **Context labels**: 2–4 faint labels fade in after the answer.
+  - Anything already revealed earlier in the round (a town, a highway, a lake) is labelled first.
+  - Then come nearby bigger towns (cities, towns and the Jasper / Crowsnest Pass townsites), ranked
+    by population^0.35 / (km + 10). For Calmar that gives Edmonton, Leduc and Spruce Grove. Devon
+    ranks highly too but is under the player's pin in the bullseye screenshot.
+  - Labels are only placed where they fit: each label tries right, left, above and below. It must
+    not cover the answer, its label, the player's pin or the guess-to-answer line, and must stay
+    inside the visible map.
+  - They are small, grey and unboxed, so they read as background. They appear only after the
+    answer is locked in, so they never give away the current question.
+  - The answer label flips to the left of the answer when the player's pin would sit under it.
+- **Road network**: always drawn, unlabelled, from the bundled highway data.
+  - Core 1–216 routes are thin tan lines. The 500–986 routes are fainter still and appear only once
+    zoomed in (zoom ≥ 1.8×), so the province view stays clean.
+  - They sit under the zone overlay (dimmed zones dim their roads too) and under pins, the answer
+    highlight and zone outlines.
+  - They are just two SVG paths with `pointer-events: none` and non-scaling strokes, so taps and
+    pinch-zoom are unaffected.
+  - Every route in a class is drawn identically: no hover, highlight or per-route style, so a
+    highway question's answer can't be picked out. The class difference does tell a player who has
+    zoomed in that a 500–986 answer is among the fainter lines. The question's own oval marker
+    already says that.
+  - Road numbers appear only on reveal, with the existing shield or oval marker.
 
 - **Categories**: three categories, playable alone or as a 10-question **Mix** (5 places,
   3 highways, 2 lakes).
@@ -71,8 +102,11 @@ Verified in this session:
 - **Layout**: on phones everything sits in a bottom card for one-thumb play. On desktop (≥ 900 px)
   the card becomes a left panel and the map fills the rest.
 
-**Name suggestion:** "Pin Alberta" works and is clear. If you want something warmer, **"Where in
-Alberta?"** reads well in a share link and says exactly what the game is.
+**Name:** **Where in Alberta?** is used in the page title, the share and social meta tags, the
+home-screen app name, the favicon title, the start screen and the docs.
+- The start screen's big headline *is* the name, "Where in **Alberta**?", with the lede "We name a
+  town, highway or lake. You drop the pin."
+- The small corner tag above it reads "Alberta map quiz" rather than repeating the name.
 
 ## How highway answers work
 
@@ -163,17 +197,17 @@ Computed from every 500–986 relation in OSM:
 
 **390 px wide (phone):**
 
-- /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/01-start-390.png
-- /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/02-question-place-390.png
+- /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/01-start-390.png (start screen: new name, roads)
+- /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/02-question-place-390.png (place question with roads)
 - /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/03-pin-dropped-390.png
-- /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/04-correct-reveal-calmar-390.png (correct reveal)
+- /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/04-correct-reveal-calmar-390.png (place reveal: framing and context labels)
 - /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/05-wrong-highway-reveal-390.png (wrong highway, 616, with explanation)
 - /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/06-wrong-core-highway-390.png (wrong highway, 43)
-- /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/07-lake-reveal-390.png
-- /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/08-question-highway-390.png
+- /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/07-lake-reveal-390.png (lake reveal: framing and context labels)
+- /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/08-question-highway-390.png (highway question with roads; the answer is not distinguishable)
 - /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/11-round-summary-390.png
 - /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/12-zone-picker-central-390.png (zone picker)
-- /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/13-zone-question-central-390.png (zone-filtered question)
+- /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/13-zone-question-central-390.png (zone-filtered question; zoomed in, so the 500–986 roads show)
 - /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/14-zone-rockies-highway-reveal-390.png
 
 **Desktop (1440 × 900):**

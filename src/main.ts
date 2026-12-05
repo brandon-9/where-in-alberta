@@ -5,13 +5,13 @@ import './styles.css';
 import outline from './data/outline.json';
 import type { FeatureCollection, GeometryCollection } from 'geojson';
 import type { LonLat, Mode, Question, Result } from './types';
-import { MapView, PIN_SVG, wait } from './map';
+import { MapView, PIN_SVG, wait, type RefLabel } from './map';
 import { LEVELS, ROUND_LENGTH, findQuestion, itemById, lakes, highways, places, makeRound, promptFor, scoreGuess, verdict, zones, zoneById, zoneCounts } from './game';
 import { explainHighway, seriesLabel } from './highwayInfo';
 import { loadProgress, saveProgress, resetProgress, storageAvailable, type Progress } from './storage';
-import { fixWinding } from './geo';
+import { distanceTo, fixWinding, haversine } from './geo';
 import { geoPath, geoTransverseMercator } from 'd3-geo';
-import type { Geometry } from 'geojson';
+import type { Geometry, MultiLineString } from 'geojson';
 import { blip, buzz, countUp, esc, fmtKm, h, shieldSVG } from './ui';
 
 // ---------------------------------------------------------------- state
@@ -35,6 +35,13 @@ const outlineFC: FeatureCollection = rawOutline.type === 'FeatureCollection' ? r
   : { type: 'FeatureCollection', features: rawOutline.geometries.map((geometry) => ({ type: 'Feature', properties: {}, geometry })) };
 outlineFC.features.forEach((f) => fixWinding(f.geometry));
 const map = new MapView(mapHost, outlineFC);
+{
+  const lines = (cls: (s: string) => boolean): MultiLineString => ({
+    type: 'MultiLineString',
+    coordinates: highways.filter((hw) => cls(hw.series)).flatMap((hw) => hw.geometry.type === 'LineString' ? [hw.geometry.coordinates] : hw.geometry.coordinates),
+  });
+  map.setRoads(lines((s) => s === 'core'), lines((s) => s !== 'core'));
+}
 
 // tiny locator map for the reveal card: where in Alberta is this?
 const miniProj = geoTransverseMercator().rotate([115, 0]).fitSize([46, 72], outlineFC);
@@ -137,7 +144,8 @@ function renderHud() {
   hud.querySelector('.hud-home')!.addEventListener('click', () => { if (confirm('Leave this round?')) toMenu(); });
 }
 
-const brandHTML = () => `<div class="brand">${miniPin()}<span>Pin <b>Alberta</b></span></div>`;
+// the start screen's headline is the game's name ("Where in Alberta?"), so the corner tag doesn't repeat it
+const brandHTML = () => `<div class="brand" aria-hidden="true">${miniPin()}<span class="brand-tag">Alberta map quiz</span></div>`;
 const miniPin = () => `<span class="mini-pin">${PIN_SVG}</span>`;
 
 // ---------------------------------------------------------------- menu
@@ -181,7 +189,7 @@ function renderMenu(el: HTMLElement) {
 
   el.innerHTML = `
     <div class="menu-head">
-      <h1>Where in <span class="hl">Alberta</span>?</h1>
+      <h1 aria-label="Where in Alberta?">Where in <span class="hl">Alberta</span>?</h1>
       <p class="lede">We name a town, highway or lake. You drop the pin.</p>
     </div>
     <div class="field">
@@ -311,7 +319,7 @@ async function lockIn() {
   const v = verdict(r);
   swap((el) => renderReveal(el, r, v), 'reveal');
   syncRevealInsets();
-  await map.reveal(r, revealLabel(q));
+  await map.reveal(r, revealLabel(q), contextRefs(r));
   blip(v.tone === 'great' ? 'great' : v.tone === 'bad' ? 'bad' : 'good', progress.settings.sound);
   buzz(v.tone === 'great' ? [10, 40, 10] : 20);
   renderHud();
@@ -321,6 +329,38 @@ function syncRevealInsets() {
   // reveal card is taller on mobile; zoom the answer into the space above it
   const card = sheet.querySelector('.sheet-inner.reveal') as HTMLElement | null;
   if (!desktop() && card) map.setInsets({ bottom: Math.min(card.offsetHeight + 24, window.innerHeight * 0.62) });
+}
+
+// bigger towns that can label the reveal map (tier 1–2: cities, towns, Jasper, Crowsnest Pass)
+const refPlaces = places.filter((p) => p.tier <= 2 && p.type !== 'summer village');
+
+/**
+ * Faint context labels for the reveal: anything already revealed this round, then nearby bigger towns,
+ * ranked by size against distance (pop^0.35 / (km + 10)), so Calmar gets Edmonton, Leduc and Devon.
+ * The map keeps the ones that are on screen and don't collide.
+ */
+function contextRefs(r: Result): RefLabel[] {
+  const q = r.q;
+  const anchor: LonLat = q.kind === 'places' ? [q.item.lon, q.item.lat] : r.nearest;
+  const refs: RefLabel[] = [];
+  for (const prev of round.slice(0, idx)) {
+    if (prev.item.id === q.item.id) continue;
+    if (prev.kind === 'places') refs.push({ at: [prev.item.lon, prev.item.lat], name: esc(prev.item.name), kind: 'place', trail: true });
+    else {
+      const near = distanceTo(anchor, prev.item.geometry).nearest;
+      refs.push({ at: near, name: prev.kind === 'highways' ? `Hwy ${esc(prev.item.ref)}` : esc(prev.item.name), kind: prev.kind === 'highways' ? 'hw' : 'lake', trail: true });
+    }
+  }
+  const answerName = q.kind === 'places' ? q.item.name : '';
+  const ranked = refPlaces
+    .filter((p) => p.name !== answerName)
+    .map((p) => ({ p, km: haversine(anchor, [p.lon, p.lat]) }))
+    .filter((x) => x.km > 5 && x.km < 220)
+    .map((x) => ({ ...x, s: Math.pow(x.p.pop || 3000, 0.35) / (x.km + 10) }))
+    .sort((a, b) => b.s - a.s)
+    .slice(0, 14);
+  for (const { p } of ranked) refs.push({ at: [p.lon, p.lat], name: esc(p.name), kind: 'place' });
+  return refs;
 }
 
 function revealLabel(q: Question): string {
