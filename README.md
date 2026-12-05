@@ -14,8 +14,9 @@ answer is revealed with the distance you were off and a score.
 - **Lakes**: the largest lakes and reservoirs plus well-known smaller ones. A pin on the water
   scores 0 km; otherwise distance is measured to the nearest shore.
 - **The map** is painted with Alberta's natural regions (Rockies, foothills, boreal forest, parkland,
-  grassland, Canadian Shield) and shows unlabelled context: lakes, the road network (core routes always, 500–986 routes
-  once zoomed in) and town dots (cities always, smaller places as you zoom in). Each reveal frames your pin and the answer and fades in a few nearby towns.
+  Canadian Shield; the prairie stays plain paper) and shows context: lakes, the road network (core routes always, 500–986 routes
+  once zoomed in) and town dots (cities always, smaller places as you zoom in). Place questions show no names; lake and
+  highway questions label the cities, and the bigger towns once zoomed in. Each reveal frames your pin and the answer and fades in a few nearby towns.
 - **Regions**: practise All Alberta or one zone (Southern, Calgary area, Central, Edmonton area,
   Rockies & foothills, Northern), built from Statistics Canada economic regions.
 - Progress (best scores, streaks, what you keep missing) is stored in `localStorage` only and the

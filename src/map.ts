@@ -7,6 +7,7 @@ import type { LonLat, Question, Result, Zone } from './types';
 import { bboxOf } from './geo';
 import { shieldSVG } from './ui';
 import { Terrain, type Region } from './landscape';
+import { CityLabels, type LabelPlace, type Reserved } from './labels';
 
 const SVGNS = 'http://www.w3.org/2000/svg';
 type Insets = { top: number; bottom: number; left: number; right: number };
@@ -41,6 +42,7 @@ export class MapView {
   private zoneGroup!: SVGGElement;
   private roadGroup!: SVGGElement;
   private terrain: Terrain | null = null;
+  private labels: CityLabels | null = null;
   private lakeGroup!: SVGGElement;
   private dotGroup!: SVGGElement;
   private dotEls: { el: SVGPathElement; pts: LonLat[] }[] = [];
@@ -194,6 +196,25 @@ export class MapView {
     this.addPath(this.roadGroup, core, 'road road-core');
   }
 
+  /** City/town name labels (see labels.ts); shown only through showCityLabels. */
+  setCityLabels(places: LabelPlace[]) {
+    this.labels = new CityLabels(this.zoomed, this.revealGroup, places, this.outline);
+    this.labels.project(this.projection);
+    this.applyTransform();
+  }
+
+  showCityLabels(on: boolean, hide: string[] = []) { this.labels?.show(on, hide); }
+
+  /** Screen areas (other UI over the map) that city labels should stay out of. */
+  setLabelAvoid(els: HTMLElement[]) {
+    if (!this.labels) return;
+    this.labels.avoid = () => {
+      const h = this.host.getBoundingClientRect();
+      return els.map((el) => el.getBoundingClientRect()).filter((r) => r.width && r.height)
+        .map((r) => [r.left - h.left, r.top - h.top, r.right - h.left, r.bottom - h.top] as [number, number, number, number]);
+    };
+  }
+
   setInsets(i: Partial<Insets>) { this.insets = { ...this.insets, ...i }; }
 
   /** Fit the projection to the host box (excluding the top bar); called on resize. */
@@ -206,6 +227,7 @@ export class MapView {
     this.projection.fitExtent([[pad + left, top + pad], [w - pad - right, Math.max(top + 120, h - bottom - pad)]], this.outline);
     for (const { el, geom } of this.geoEls) el.setAttribute('d', this.path(geom as never) || '');
     this.drawDots();
+    this.labels?.project(this.projection);
     this.terrain?.paint(this.t, this.projection, w, h);
     this.zoomer.translateExtent([[-w * 0.5, -h * 0.5], [w * 1.5, h * 1.5]]).extent([[0, 0], [w, h]]);
     this.applyTransform();
@@ -236,6 +258,7 @@ export class MapView {
     this.host.style.setProperty('--zoom', String(this.t.k));
     // terrain canvas: CSS-transform the last painting now, repaint once the view settles
     this.terrain?.follow(this.t, this.projection, this.host.clientWidth, this.host.clientHeight);
+    this.labels?.follow(this.t, this.host.clientWidth, this.host.clientHeight);
     const zoomedIn = this.t.k >= 1.8 ? '1' : '0';
     if (this.host.dataset.zoomed !== zoomedIn) this.host.dataset.zoomed = zoomedIn;
     // town dots: tier 1 always, tier 2 from 1.8×, tier 3 from 3×, tier 4 from 5×
@@ -368,6 +391,7 @@ export class MapView {
     const [ax0, ay0] = t.apply(this.projection(anchor)!), [gx0, gy0] = t.apply(this.projection(r.guess)!);
     const flip = gx0 + 17 > ax0 + 14 && gx0 - 17 < ax0 + 38 + textLen * 9.5 && gy0 - 46 < ay0 - 11 && gy0 + 3 > ay0 - 42;
     const picked = this.pickRefs(refs, t, anchor, r.guess, textLen, flip, r.km > 0.5 ? r.nearest : null);
+    this.labels?.reserve(this.revealSpace(anchor, r, textLen, flip));
     await wait(750);
     await wait(650);
 
@@ -454,6 +478,22 @@ export class MapView {
     return out;
   }
 
+  /** Screen space the reveal will use (same boxes as pickRefs), so city labels stay out of it. */
+  private revealSpace(anchor: LonLat, r: Result, textLen: number, flip: boolean): Reserved[] {
+    const P = (p: LonLat) => this.projection(p)! as [number, number];
+    const lw = 24 + textLen * 9.5;
+    const out: Reserved[] = [
+      { xy: P(anchor), box: [-17, -17, 17, 17] },
+      { xy: P(anchor), box: flip ? [-14 - lw, -42, -14, -11] : [14, -42, 14 + lw, -11] },
+      { xy: P(r.guess), box: [-17, -46, 17, 3] },
+    ];
+    if (r.km > 0.5) {
+      const [ax, ay] = P(r.guess), [bx, by] = P(r.nearest);
+      for (let i = 1; i < 24; i++) out.push({ xy: [ax + ((bx - ax) * i) / 24, ay + ((by - ay) * i) / 24], box: [-3, -3, 3, 3] });
+    }
+    return out;
+  }
+
   /** Keep a faint version of the last answer on the map ("your trail") and clear the rest. */
   clearReveal(keepTrail: Question | null) {
     if (keepTrail) {
@@ -473,6 +513,7 @@ export class MapView {
     this.markers = [];
     this.connector?.el.remove();
     this.connector = null;
+    this.labels?.reserve([]);
     this.setGuess(null);
   }
 

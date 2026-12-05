@@ -42,7 +42,9 @@ It shows km off, a counting-up score and a mini locator map.
   - snow-capped peaks in the Alpine and Subalpine subregions;
   - spruce plus a few peaks in the Montane;
   - denser spruce in the Foothills, scattered spruce in the Boreal forest;
-  - aspen clumps and grass tufts in the Parkland, sparse grass tufts on the Grassland;
+  - aspen clumps and grass tufts in the Parkland;
+  - the Grassland is deliberately **not** painted (owner's call): no tint and no marks, so the prairie
+    is the plain cream paper of the map and its edge is simply where the Parkland tint stops;
   - granite stipple on the Canadian Shield.
   Details:
   - **How it's drawn**: everything is painted into **one canvas** under the SVG map: the paper, the
@@ -133,10 +135,13 @@ npm run preview      # serve dist/
 npm run build:data   # rebuild src/data/*.json from the sources (needs network; Overpass can be slow)
 npm run check:data   # spot-checks → scripts/spot-check.txt
 npm run screenshots  # with dev server running
+node scripts/qa-layout.mjs http://localhost:4173/ [--shots]   # responsive QA (needs `vite preview` on 4173)
+LABELS=1 node scripts/perf-zoom.mjs http://localhost:4173/    # zoom frame times, city labels on vs off
 ```
 
 URL hooks for demos: `?q=calmar`, `?q=hwy:43&pin=53.5,-112&reveal=1`, `?q=lake:pigeon lake`,
-`?zone=central`, `?mode=places&level=2&play=1`.
+`?zone=central`, `?mode=places&level=2&play=1`, `?view=53.0,-113.9,4` (zoom the map),
+`?summary=1&first=calmar` (jump to a finished round's summary), `?labels=0` / `?terrain=0` (A/B checks).
 
 Verified in this session:
 
@@ -248,6 +253,166 @@ Computed from every 500–986 relation in OSM:
 - **Core routes**: there is **no odd/even rule** (odd routes: 17 east–west / 10 north–south; even:
   17 / 13). The explanation says so instead of inventing one.
 
+## Responsive review (owner item 35)
+
+The owner plays on an iPhone 15 Plus (430 × 932, iOS Safari). Every screen and state was checked at
+320×568, 360×740, 375×667, 390×844, 393×852, 414×896, 430×932 and 844×390 landscape, in Playwright
+**WebKit** (closest to iOS Safari) and Chromium, at root text size 100%, plus 120% and 150% at 320,
+390, 430 and 844 wide.
+
+**Automated check: `scripts/qa-layout.mjs`** (output in `scripts/qa-layout.txt`). For each size,
+text size, engine and screen state it fails on:
+- horizontal page overflow;
+- any button, tile, chip, card, HUD item, verdict, stat or recap row whose content is wider than its
+  box (`scrollWidth > clientWidth`);
+- cards, HUD or zoom controls sticking out of the viewport;
+- tap targets under 44 × 44 px;
+- the screen's main action (Start / Lock it in / Next / Play again) not fully on screen;
+- the card running up under the HUD.
+
+Notch phones get simulated safe-area insets: CSS `env()` can't be emulated, so the `--safe-*` vars
+are set. The ten states are: start, start with the 5th "My misses" tile and a zone, place / highway
+/ lake questions with the longest names (Village at Pigeon Lake, Spray Lakes Reservoir), pin
+dropped, place / highway / lake reveals and the round summary.
+
+**What it flagged before (baseline 371d03f): 320 of 320 checks failing.**
+- **Tiles:** the "What to play" grid was a fixed four columns. "🛣️ Highways" needs 71 px but got
+  65–69 px at 360 and 375, and at 430 (the owner's phone) once the "My misses" tile appears. The
+  tile text overflowed and was clipped.
+- **Off-screen main action:**
+  - Start round at 320×568 and in landscape (it ended at 583–603 px on a 568 px screen, or past
+    390 px in landscape);
+  - Next on the highway reveal at 320×568 and in landscape. The "How the numbers work" box pushed
+    it off.
+- **Card under the HUD:** the card ran up under the HUD at 390 and 393 wide with the zone + misses
+  start screen.
+- **Tap targets under 44 px:**
+  - zoom buttons 42 × 42;
+  - difficulty segments and zone chips 40 px tall;
+  - "Sound on" and "Reset progress" 26–32 px tall;
+  - the explanation's summary row 18–34 px tall.
+- **Not a QA check, but also broken:**
+  - every font size was in px, so the root text size (iOS Larger Text, browser zoom) was ignored;
+  - no left/right safe-area insets;
+  - the desktop side panel used `100vh`;
+  - recap names were cut with an ellipsis;
+  - the hint was clipped to 30 px;
+  - the `.miss` chip style leaked into the recap rows;
+  - there was no landscape layout.
+
+**What I changed (CSS plus a `desktop()` media-query tweak and a QA hook in main.ts; no map code):**
+- **Tiles:**
+  - `repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr))`, so 2 columns on phones and 1 at 320 px;
+  - an odd last tile ("My misses") spans the row;
+  - labels can wrap and never clip.
+- **Units:** every font size is now in rem, and `text-size-adjust: 100%` is set.
+- **Safe areas:** `--safe-t/b/l/r` from `env()` are used by the HUD, card and zoom controls.
+- **Viewport height:** `dvh` (with a `vh` fallback) instead of `100vh`.
+- **Sticky actions:** the main action (Start, Lock it in + hint, Next, Play again row) is sticky at
+  the bottom of the scrolling card, so it is always on screen.
+  - The highway explanation scrolls inside the card, under Next.
+  - Whatever follows a sticky action gets extra top margin, so the action's paper mask never
+    clips it.
+- **Tap targets:** 44 px minimum for segments, chips, zoom buttons, the Sound / Reset links and
+  the explanation summary.
+- **Wrapping:** long names wrap instead of overflowing (questions, verdict, recap). The stats and
+  numbers rows wrap at large text sizes.
+- **Landscape phones** (`orientation: landscape` and height ≤ 520 px) use the side-panel layout:
+  - the card sits on the left, 64 px from the top, clear of the HUD even at 150% text;
+  - the map stays usable on the right;
+  - headings are capped.
+
+**Result now: `scripts/qa-layout.txt`: 320 checks, 0 failing**, in both engines, at every size and
+text size, with no horizontal page scroll anywhere.
+
+**Screenshots (WebKit, 2×):**
+- Start screen:
+  - /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/2x-start-320x568.png
+  - /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/2x-start-390x844.png
+  - /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/2x-start-430x932.png
+  - /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/2x-start-844x390.png
+- Highway reveal:
+  - /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/2x-reveal-highway-320x568.png
+  - /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/2x-reveal-highway-390x844.png
+  - /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/2x-reveal-highway-430x932.png
+  - /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/2x-reveal-highway-844x390.png (landscape)
+
+## Plain prairie
+
+The Grassland natural region is no longer painted: no golden tint and no grass marks, so the
+prairie is the plain cream paper of the map.
+- Alpine / Subalpine peaks, Foothills and Boreal spruce, Parkland (aspen and tufts) and the Shield
+  stipple are unchanged.
+- The Grassland edge is now simply where the Parkland / Foothills / Montane fills stop, so there is
+  no second edge to go wrong.
+
+Screenshots (390 px):
+- /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/02-question-place-390.png (whole province)
+- /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/18-question-zoomed-southeast-prairie-390.png (south-east prairie)
+
+## City labels on lake and highway questions
+
+**When they show:**
+- Lake and highway questions label every city (the tier-1 places, whose dots are always shown) by
+  name. From 1.8× zoom they also label the bigger towns (tier 2, the tier whose dots appear at
+  1.8×).
+- Place questions never show names. Mix and "My misses" rounds switch per question, fading in and
+  out.
+- The labels stay through a lake or highway reveal, and are off on the menu and the summary.
+- Checked by playing a full mix round: on for every highway and lake ask and reveal, off for every
+  town or city question.
+
+**Placement (`src/labels.ts`):**
+- Greedy collision avoidance in screen space, biggest places first. Each label tries the side it had
+  before, then right / left / above / below its dot.
+- It prefers sides that stay on screen and inside the province. It never overlaps another label
+  (4 px gap) or a bigger place's dot.
+- It also stays out of the HUD, the zoom buttons and the reveal's own space: the answer marker, its
+  label, the player's pin and the guess→answer line.
+- A big city may cover a small town's dot, and that town then goes unlabelled. That is why Edmonton
+  and Calgary are always named even with their satellites around them.
+
+**Style:**
+- Small (11 / 10 px), ink-soft text with a paper halo.
+- Drawn inside the SVG map just below the reveal layer, so pins, the answer highlight and reveal
+  labels always sit on top.
+- `pointer-events: none`, so taps go straight through to the map.
+
+**Performance:**
+- Placement runs only once the view has been still for 200 ms, never per frame. It takes 2–12 ms at
+  6× CPU throttle (about 0.3–2 ms unthrottled).
+- Between placements the label group rides along with the zoomed map group (its transform cancels
+  the placed view), so there is no JS per frame. If a pinch scales it beyond 0.8–1.25× it fades out
+  until it is placed again.
+- `perf-zoom.mjs` (Chromium, 390×844 @3×, 6× CPU throttle) on a lake question:
+
+  | Labels | Median frame | p95 frame |
+  |---|---|---|
+  | On | 16.7 ms | 16.8 / 33.3 ms over two runs |
+  | Off | 16.7 ms | 16.8 / 16.7 ms |
+
+  1–3 frames over 50 ms either way.
+
+**No giveaways:**
+- A lake question hides any town whose name is contained in the lake's name: Cold Lake, Sylvan
+  Lake, Chestermere, Athabasca (Lake Athabasca) and Slave Lake (Lesser Slave Lake).
+- Bow Island is correctly *not* hidden for Island Lake.
+- The reveal no longer adds its own faint nearby-town labels on lake and highway questions (the
+  city labels already name them), and earlier place answers in the round are not named twice.
+
+**Trade-off:** at province view on a phone not every city fits. The Edmonton- and Calgary-area
+satellites (Spruce Grove, Sherwood Park, Beaumont, Chestermere, …) give way to Edmonton and Calgary
+and appear as you zoom in. Collision-free labels took priority over "every city at every zoom".
+
+**Screenshots (390 px):**
+- Lake question:
+  - /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/20-labels-lake-question-province-390.png
+  - /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/21-labels-lake-question-zoomed-390.png (4×, near Pigeon Lake)
+- Highway question:
+  - /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/22-labels-highway-question-province-390.png
+  - /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/23-labels-highway-question-zoomed-390.png (3×, Calgary to Lethbridge)
+- Highway reveal with labels: /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/24-labels-highway-reveal-390.png
+
 ## Screenshots
 
 **390 px wide (phone):**
@@ -264,7 +429,7 @@ Computed from every 500–986 relation in OSM:
 - /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/15-question-place-zoomed-edmonton-390.png (place question zoomed in near Edmonton: all dot tiers, lakes, roads)
 - /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/16-question-lake-390.png (lake question: the answer lake looks like every other lake)
 - /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/17-question-zoomed-banff-390.png (zoomed into the Rockies near Banff)
-- /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/18-question-zoomed-southeast-prairie-390.png (south-east prairie: grassland, Cypress Hills montane)
+- /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/18-question-zoomed-southeast-prairie-390.png (south-east prairie: plain paper, Cypress Hills montane tint)
 - /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/12-zone-picker-central-390.png (zone picker)
 - /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/13-zone-question-central-390.png (zone-filtered question; zoomed in, so the 500–986 roads show)
 - /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/14-zone-rockies-highway-reveal-390.png

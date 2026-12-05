@@ -2,6 +2,7 @@
 // Zoom frame-time check (Chromium, phone viewport, CPU throttled), with and without the terrain layer.
 //   npm run build && npx vite preview --port 4173   (in another terminal)
 //   node scripts/perf-zoom.mjs [http://localhost:4173/] [throttle=6]
+//   LABELS=1 node scripts/perf-zoom.mjs ...   compares city labels on / off on a lake question instead
 // Drives d3-zoom with wheel steps (same transform path as a pinch): two bursts of continuous zooming,
 // each followed by a pause long enough for the terrain to repaint, and records rAF frame intervals,
 // long tasks, and the terrain canvas's last repaint time.
@@ -46,6 +47,11 @@ async function run(query, label) {
   await ctx.close();
 }
 
-await run('?q=calmar&level=2', 'terrain on ');
-await run('?q=calmar&level=2&terrain=0', 'terrain off');
+if (process.env.LABELS) {
+  await run('?q=lake:pigeon lake&level=1', 'labels on ');
+  await run('?q=lake:pigeon lake&level=1&labels=0', 'labels off');
+} else {
+  await run('?q=calmar&level=2', 'terrain on ');
+  await run('?q=calmar&level=2&terrain=0', 'terrain off');
+}
 await browser.close();

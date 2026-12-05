@@ -25,6 +25,9 @@ let total = 0;
 let state: 'menu' | 'ask' | 'reveal' | 'summary' = 'menu';
 
 const params = new URLSearchParams(location.search);
+const LABELS = params.get('labels') !== '0'; // ?labels=0 turns city labels off (for A/B frame-time checks)
+// cities and bigger towns that get name labels on lake and highway questions (see syncLabels)
+const labelPlaces = places.filter((p) => p.tier <= 2 && p.type !== 'summer village');
 const app = document.getElementById('app')!;
 const mapHost = document.getElementById('map')!;
 const sheet = document.getElementById('sheet')!;
@@ -51,6 +54,10 @@ const map = new MapView(mapHost, outlineFC);
   const dots = new Map<number, LonLat[]>();
   for (const p of places) { if (!dots.has(p.tier)) dots.set(p.tier, []); dots.get(p.tier)!.push([p.lon, p.lat]); }
   map.setBase({ type: 'MultiPolygon', coordinates: lakes.flatMap((l) => l.geometry.type === 'Polygon' ? [l.geometry.coordinates] : l.geometry.coordinates) }, dots);
+  if (LABELS) {
+    map.setCityLabels(labelPlaces.map((p) => ({ name: p.name, at: [p.lon, p.lat], tier: p.tier, pop: p.pop || 0 })));
+    map.setLabelAvoid([hud, zoomCtl]); // no names under the score / progress dots or the zoom buttons
+  }
 }
 
 // tiny locator map for the reveal card: where in Alberta is this?
@@ -159,6 +166,20 @@ function renderHud() {
 const brandHTML = () => `<div class="brand" aria-hidden="true">${miniPin()}<span class="brand-tag">Alberta map quiz</span></div>`;
 const miniPin = () => `<span class="mini-pin">${PIN_SVG}</span>`;
 
+// ---------------------------------------------------------------- city labels
+// Lake and highway questions name the cities (tier 1) and, zoomed in, the bigger towns (tier 2) as
+// context; place questions never do (a name would be the answer). Mix and misses rounds switch per question.
+const nameWords = (s: string) => s.toLowerCase().replace(/[^a-z ]/g, ' ').split(/\s+/).filter((w) => w && !['lake', 'lakes', 'lac', 'reservoir', 'la', 'the'].includes(w));
+/** Towns whose name is inside the lake's name (Cold Lake, Sylvan Lake, Slave Lake in Lesser Slave Lake, ...). */
+function namesakes(lake: string): string[] {
+  const lw = new Set(nameWords(lake));
+  return labelPlaces.filter((p) => { const w = nameWords(p.name); return w.length > 0 && w.every((x) => lw.has(x)); }).map((p) => p.name);
+}
+const labelsOn = (q: Question | null) => LABELS && !!q && q.kind !== 'places';
+function syncLabels(q: Question | null, extraHide: string[] = []) {
+  map.showCityLabels(labelsOn(q), [...(q?.kind === 'lakes' ? namesakes(q.item.name) : []), ...extraHide]);
+}
+
 // ---------------------------------------------------------------- menu
 function toMenu() {
   state = 'menu';
@@ -166,6 +187,7 @@ function toMenu() {
   map.clearTrail();
   map.tapEnabled = false;
   map.resetView();
+  syncLabels(null);
   renderHud();
   swap(renderMenu, 'menu');
   requestAnimationFrame(() => { syncInsets(); applyZone(0); });
@@ -294,6 +316,7 @@ function ask() {
   const q = round[idx];
   map.clearReveal(idx > 0 ? round[idx - 1] : null);
   map.resetView(500);
+  syncLabels(q);
   map.tapEnabled = true;
   renderHud();
   swap((el) => renderAsk(el, q), 'ask');
@@ -330,6 +353,8 @@ async function lockIn() {
   const v = verdict(r);
   swap((el) => renderReveal(el, r, v), 'reveal');
   syncRevealInsets();
+  // earlier place answers come back as trail labels on this reveal: don't name them twice
+  syncLabels(q, round.slice(0, idx).filter((x) => x.kind === 'places').map((x) => x.item.name));
   await map.reveal(r, revealLabel(q), contextRefs(r));
   blip(v.tone === 'great' ? 'great' : v.tone === 'bad' ? 'bad' : 'good', progress.settings.sound);
   buzz(v.tone === 'great' ? [10, 40, 10] : 20);
@@ -362,6 +387,7 @@ function contextRefs(r: Result): RefLabel[] {
       refs.push({ at: near, name: prev.kind === 'highways' ? `Hwy ${esc(prev.item.ref)}` : esc(prev.item.name), kind: prev.kind === 'highways' ? 'hw' : 'lake', trail: true });
     }
   }
+  if (labelsOn(q)) return refs; // the city labels already name the towns around a lake or highway
   const answerName = q.kind === 'places' ? q.item.name : '';
   const ranked = refPlaces
     .filter((p) => p.name !== answerName)
@@ -452,6 +478,7 @@ function summary() {
   state = 'summary';
   map.clearReveal(round[round.length - 1]);
   map.resetView();
+  syncLabels(null);
   progress.games++;
   const key = bestKey();
   const isBest = total > (progress.best[key] ?? 0);

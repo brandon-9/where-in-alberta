@@ -64,6 +64,14 @@ button:focus-visible { outline: 3px solid var(--canola); outline-offset: 3px; }
 
 /* base lakes: every bundled lake, unlabelled, one soft style (the answer looks like the rest) */
 .base-dots, .base-lakes { pointer-events: none; }
+/* city / town name labels on lake & highway questions (labels.ts): small, quiet, paper halo, never tappable.
+   Font sizes are px on purpose (map labels, laid out by labels.ts at 11 / 10 px). */
+.city-labels { pointer-events: none; opacity: 0; visibility: hidden; transition: opacity .35s, visibility 0s linear .35s; }
+.city-labels.on { opacity: 1; visibility: visible; transition: opacity .35s .1s; }
+.city-labels.on.stale { opacity: 0; transition: opacity .12s; }
+.cl { font-family: var(--font-display); font-size: 11px; font-weight: 650; letter-spacing: .01em; fill: var(--ink-soft);
+  paint-order: stroke; stroke: var(--paper); stroke-width: 3px; stroke-linejoin: round; stroke-opacity: .92; }
+.cl.t2 { font-size: 10px; font-weight: 560; fill-opacity: .85; }
 .base-lake { fill: #a9cfe6; stroke: #8dbbd8; stroke-width: 0.6px; opacity: .75; }
 /* town dots: one path per tier, constant screen size; lower tiers appear as you zoom in */
 .base-dot { fill: none; stroke: #6f7f7a; stroke-linecap: round; opacity: 0; transition: opacity .3s; }
