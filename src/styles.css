@@ -53,17 +53,11 @@ button:focus-visible { outline: 3px solid var(--canola); outline-offset: 3px; }
 }
 .map-svg { position: relative; display: block; width: 100%; height: 100%; touch-action: none; cursor: crosshair; user-select: none; -webkit-user-select: none; }
 [data-state='menu'] .map-svg, [data-state='summary'] .map-svg { cursor: grab; }
-.ab-shadow { fill: #0b242c; opacity: 0.85; }
-.ab-land { fill: var(--paper); }
-/* landscape canvas (natural regions): under the SVG; it paints the paper and the shadow itself */
-.terrain { position: absolute; left: 0; top: 0; pointer-events: none; transform-origin: 0 0; will-change: transform; }
-.has-terrain .ab-shadow, .has-terrain .ab-land { display: none; }
-.ab-edge { fill: none; stroke: var(--ink); stroke-width: 2.5px; stroke-linejoin: round; }
-.graticule { fill: none; stroke: #d9c79d; stroke-width: 0.8px; stroke-dasharray: 1 5; stroke-linecap: round; }
-.meridian { fill: none; stroke: #cdb684; stroke-width: 1.2px; stroke-dasharray: 6 6; }
+.map-svg * { pointer-events: none; } /* taps are handled on the <svg> itself from coordinates: no child needs hit-testing */
+/* the static base map (paper, shadow, landscape, grid, lakes, roads, town dots, zones, edge) is one canvas
+   under the SVG, painted by basemap.ts once per settled view and only CSS-moved during gestures */
+.basemap { position: absolute; left: 0; top: 0; pointer-events: none; transform-origin: 0 0; will-change: transform; }
 
-/* base lakes: every bundled lake, unlabelled, one soft style (the answer looks like the rest) */
-.base-dots, .base-lakes { pointer-events: none; }
 /* city / town name labels on lake & highway questions (labels.ts): small, quiet, paper halo, never tappable.
    Font sizes are px on purpose (map labels, laid out by labels.ts at 11 / 10 px). */
 .city-labels { pointer-events: none; opacity: 0; visibility: hidden; transition: opacity .35s, visibility 0s linear .35s; }
@@ -72,33 +66,13 @@ button:focus-visible { outline: 3px solid var(--canola); outline-offset: 3px; }
 .cl { font-family: var(--font-display); font-size: 11px; font-weight: 650; letter-spacing: .01em; fill: var(--ink-soft);
   paint-order: stroke; stroke: var(--paper); stroke-width: 3px; stroke-linejoin: round; stroke-opacity: .92; }
 .cl.t2 { font-size: 10px; font-weight: 560; fill-opacity: .85; }
-.base-lake { fill: #a9cfe6; stroke: #8dbbd8; stroke-width: 0.6px; opacity: .75; }
-/* town dots: one path per tier, constant screen size; lower tiers appear as you zoom in */
-.base-dot { fill: none; stroke: #6f7f7a; stroke-linecap: round; opacity: 0; transition: opacity .3s; }
-.base-dot.t1 { stroke-width: 6px; opacity: .55; }
-.base-dot.t2 { stroke-width: 3.8px; }
-.base-dot.t3 { stroke-width: 3px; }
-.base-dot.t4 { stroke-width: 2.4px; }
-[data-zl='1'] .base-dot.t2, [data-zl='2'] .base-dot.t2, [data-zl='3'] .base-dot.t2 { opacity: .5; }
-[data-zl='2'] .base-dot.t3, [data-zl='3'] .base-dot.t3 { opacity: .45; }
-[data-zl='3'] .base-dot.t4 { opacity: .4; }
-/* road network: always on, unlabelled, quieter than zone edges, pins and the answer */
-.roads { pointer-events: none; }
-.road { fill: none; stroke-linecap: round; stroke-linejoin: round; }
-.road-core { stroke: #b99a6b; stroke-width: 1.2px; opacity: .5; }
-.road-minor { stroke: #c9b28a; stroke-width: 0.8px; opacity: 0; transition: opacity .35s; }
-[data-zoomed='1'] .road-minor { opacity: .32; }
-[data-zoomed='1'] .road-core { stroke-width: 1.4px; opacity: .42; }
-.zone-dim { fill: #9fb4b4; opacity: 0.55; stroke: none; animation: dimIn .6s ease-out both; }
-.zone-edge { fill: none; stroke: var(--ink); stroke-width: 2px; stroke-dasharray: 2 5; stroke-linecap: round; opacity: .7; animation: fadeIn .6s both; }
-@keyframes dimIn { from { opacity: 0; } }
 .hw-casing { fill: none; stroke: var(--ink); stroke-width: calc(7px / var(--zoom, 1)); stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1 1; stroke-dashoffset: 1; animation: draw 1.1s cubic-bezier(.6,.05,.3,1) forwards; }
 .hw-reveal { fill: none; stroke: var(--canola); stroke-width: calc(3.5px / var(--zoom, 1)); stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1 1; stroke-dashoffset: 1; animation: draw 1.1s cubic-bezier(.6,.05,.3,1) forwards; }
 @keyframes draw { to { stroke-dashoffset: 0; } }
 .lake-reveal { fill: url(#lake-hatch); stroke: var(--ink); stroke-width: 2px; animation: lakeIn 0.7s ease-out both; transform-box: fill-box; transform-origin: center; }
 @keyframes lakeIn { from { opacity: 0; transform: scale(0.6); } 60% { opacity: 1; transform: scale(1.06); } to { transform: scale(1); } }
-.trail-hw { fill: none; stroke: var(--road); stroke-width: 2px; opacity: 0.35; stroke-linecap: round; }
-.trail-lake { fill: var(--lake); opacity: 0.45; stroke: none; }
+.trail-hw { fill: none; stroke: var(--road); stroke-width: 2px; stroke-opacity: 0.35; stroke-linecap: round; }
+.trail-lake { fill: var(--lake); fill-opacity: 0.45; stroke: none; }
 .connector { stroke: var(--ink); stroke-width: 2.5px; stroke-dasharray: 0.02 0.02; fill: none; animation: fadeIn .4s .1s both; }
 
 .map-html { position: absolute; inset: 0; pointer-events: none; }

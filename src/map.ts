@@ -1,4 +1,4 @@
-import { geoPath, geoTransverseMercator, geoGraticule, type GeoProjection, type GeoPath } from 'd3-geo';
+import { geoPath, geoTransverseMercator, type GeoProjection, type GeoPath } from 'd3-geo';
 import { select, pointer, type Selection } from 'd3-selection';
 import { zoom, zoomIdentity, type ZoomBehavior, type ZoomTransform } from 'd3-zoom';
 import 'd3-transition';
@@ -6,7 +6,8 @@ import type { FeatureCollection, Geometry, MultiLineString, MultiPolygon } from 
 import type { LonLat, Question, Result, Zone } from './types';
 import { bboxOf } from './geo';
 import { shieldSVG } from './ui';
-import { Terrain, type Region } from './landscape';
+import { Landscape, type Region } from './landscape';
+import { BaseMap } from './basemap';
 import { CityLabels, type LabelPlace, type Reserved } from './labels';
 
 const SVGNS = 'http://www.w3.org/2000/svg';
@@ -28,7 +29,6 @@ export class MapView {
   private zoomer: ZoomBehavior<SVGSVGElement, unknown>;
   private t: ZoomTransform = zoomIdentity;
   private geoEls: { el: SVGPathElement; geom: Geometry | object }[] = [];
-  private shadow!: SVGPathElement;
   private markers: Marker[] = [];
   private trailMarkers: Marker[] = [];
   private guessMarker: Marker | null = null;
@@ -39,14 +39,11 @@ export class MapView {
   tapEnabled = false;
   private revealGroup: SVGGElement;
   private trailGroup: SVGGElement;
-  private zoneGroup!: SVGGElement;
-  private roadGroup!: SVGGElement;
-  private terrain: Terrain | null = null;
+  private base: BaseMap;
   private labels: CityLabels | null = null;
-  private lakeGroup!: SVGGElement;
-  private dotGroup!: SVGGElement;
-  private dotEls: { el: SVGPathElement; pts: LonLat[] }[] = [];
   private zone: Zone | null = null;
+  private fitKey = '';
+  private layoutRaf = 0;
 
   constructor(host: HTMLElement, outline: FeatureCollection) {
     this.host = host;
@@ -62,8 +59,7 @@ export class MapView {
     this.svg = select(svgEl);
 
     const defs = document.createElementNS(SVGNS, 'defs');
-    defs.innerHTML = `<clipPath id="ab-clip"><path class="clip-path"/></clipPath>
-      <pattern id="lake-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(35)">
+    defs.innerHTML = `<pattern id="lake-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(35)">
         <rect width="6" height="6" fill="var(--lake)"/><line x1="0" y1="0" x2="0" y2="6" stroke="var(--lake-dark)" stroke-width="2" opacity=".35"/>
       </pattern>`;
     svgEl.appendChild(defs);
@@ -78,46 +74,25 @@ export class MapView {
     this.htmlLayer.className = 'map-html';
     host.appendChild(this.htmlLayer);
 
-    // base layers
-    this.shadow = this.addPath(this.zoomed, outline, 'ab-shadow');
-    this.addPath(this.zoomed, outline, 'ab-land');
-    const clipG = document.createElementNS(SVGNS, 'g');
-    clipG.setAttribute('clip-path', 'url(#ab-clip)');
-    this.zoomed.appendChild(clipG);
-    this.addPath(clipG, geoGraticule().extent([[-121, 48], [-109, 61]]).step([1, 1])(), 'graticule');
-    // Dominion Land Survey meridians W5 (114°W) and W6 (118°W); W4 (110°W) is the Saskatchewan border.
-    for (const lon of [-114, -118]) {
-      this.addPath(clipG, { type: 'LineString', coordinates: Array.from({ length: 23 }, (_, i) => [lon, 48.5 + i * 0.55]) }, 'meridian');
-    }
-    this.lakeGroup = document.createElementNS(SVGNS, 'g');
-    this.lakeGroup.classList.add('base-lakes');
-    clipG.appendChild(this.lakeGroup);
-    this.roadGroup = document.createElementNS(SVGNS, 'g');
-    this.roadGroup.classList.add('roads');
-    clipG.appendChild(this.roadGroup);
-    this.dotGroup = document.createElementNS(SVGNS, 'g');
-    this.dotGroup.classList.add('base-dots');
-    clipG.appendChild(this.dotGroup);
-    this.zoneGroup = document.createElementNS(SVGNS, 'g');
-    this.zoneGroup.classList.add('zones');
-    clipG.appendChild(this.zoneGroup);
+    // the static base map (paper, landscape, grid, lakes, roads, dots, zones, edge) lives in one
+    // canvas under the SVG (basemap.ts); the SVG keeps only the light, dynamic game marks
+    this.base = new BaseMap(host, this.projection, outline);
     this.trailGroup = document.createElementNS(SVGNS, 'g');
     this.trailGroup.classList.add('trail');
     this.zoomed.appendChild(this.trailGroup);
-    this.addPath(this.zoomed, outline, 'ab-edge');
     this.revealGroup = document.createElementNS(SVGNS, 'g');
     this.zoomed.appendChild(this.revealGroup);
-    (defs.querySelector('.clip-path') as SVGPathElement).dataset.clip = '1';
-    this.geoEls.push({ el: defs.querySelector('.clip-path') as SVGPathElement, geom: outline });
 
     this.zoomer = zoom<SVGSVGElement, unknown>()
       .scaleExtent([1, 40])
       .clickDistance(8)
       .tapDistance(12)
+      .on('start', () => { this.base.gesture(true); this.labels?.gesture(true); })
       .on('zoom', (e) => {
         this.t = e.transform;
         this.applyTransform();
-      });
+      })
+      .on('end', () => { this.base.gesture(false); this.labels?.gesture(false); });
     this.svg.call(this.zoomer).on('dblclick.zoom', null);
     this.svg.on('click', (e: MouseEvent) => {
       if (!this.tapEnabled || !this.tapHandler) return;
@@ -126,14 +101,19 @@ export class MapView {
       if (p) this.tapHandler(p as LonLat);
     });
 
-    new ResizeObserver(() => this.layout()).observe(host);
+    // one layout per resize, on the next frame (window resize → syncInsets also calls layout(); the
+    // early return in layout() makes the second call free)
+    new ResizeObserver(() => {
+      cancelAnimationFrame(this.layoutRaf);
+      this.layoutRaf = requestAnimationFrame(() => this.layout());
+    }).observe(host);
     this.layout();
   }
 
   private addPath(parent: SVGElement, geom: Geometry | object, cls: string): SVGPathElement {
     const el = document.createElementNS(SVGNS, 'path');
     el.setAttribute('class', cls);
-    el.setAttribute('vector-effect', 'non-scaling-stroke');
+    if (!/^(trail-lake)$/.test(cls)) el.setAttribute('vector-effect', 'non-scaling-stroke'); // fill-only paths don't need it
     parent.appendChild(el);
     this.geoEls.push({ el, geom });
     el.setAttribute('d', this.path(geom as never) || '');
@@ -146,54 +126,27 @@ export class MapView {
    * Natural-region landscape painted into one canvas under the SVG (see landscape.ts). The canvas takes
    * over the paper fill and the cut-out shadow, so the SVG's own land and shadow are hidden.
    */
-  setLandscape(regions: Region[]) {
-    this.terrain = new Terrain(this.host, this.outline, regions);
-    this.host.classList.add('has-terrain');
-    const { clientWidth: w, clientHeight: h } = this.host;
-    if (w && h) this.terrain.paint(this.t, this.projection, w, h);
-  }
+  /** Natural-region landscape, painted into the base canvas (landscape.ts). */
+  setLandscape(regions: Region[]) { this.base.setLandscape(new Landscape(regions)); }
 
   /**
-   * Unlabelled base layers. Lakes: every bundled lake in one filled path, identical styling, so the
-   * answer to a lake question looks exactly like its neighbours until the reveal draws on top.
-   * Towns: one path per tier; each place is a zero-length round-capped stroke with a non-scaling
-   * width, so every dot of a tier is the same screen size at any zoom and the answer dot is just
-   * another point in its tier's path (no element of its own, nothing to hit-test, no animation).
+   * Unlabelled base layers, painted into the base canvas. Lakes: every bundled lake in one filled
+   * path, identical styling, so the answer to a lake question looks exactly like its neighbours until
+   * the reveal draws on top. Towns: one set per tier, every dot of a tier the same screen size at any
+   * zoom; the answer dot is just another point in its tier (nothing to hit-test, no animation).
    */
   setBase(lakes: MultiPolygon, dotsByTier: Map<number, LonLat[]>) {
-    this.lakeGroup.innerHTML = '';
-    this.dotGroup.innerHTML = '';
-    this.geoEls = this.geoEls.filter(({ el }) => el.isConnected);
-    this.addPath(this.lakeGroup, lakes, 'base-lake');
-    this.dotEls = [];
-    for (const tier of [...dotsByTier.keys()].sort((a, b) => b - a)) { // biggest tier drawn last (on top)
-      const el = document.createElementNS(SVGNS, 'path');
-      el.setAttribute('class', `base-dot t${tier}`);
-      el.setAttribute('vector-effect', 'non-scaling-stroke');
-      this.dotGroup.appendChild(el);
-      this.dotEls.push({ el, pts: dotsByTier.get(tier)! });
-    }
-    this.drawDots();
-  }
-
-  private drawDots() {
-    for (const { el, pts } of this.dotEls) {
-      let d = '';
-      for (const p of pts) { const xy = this.projection(p); if (xy) d += `M${xy[0].toFixed(1)} ${xy[1].toFixed(1)}h0`; }
-      el.setAttribute('d', d);
-    }
+    this.base.setLayer('lakes', lakes);
+    this.base.setDots(dotsByTier);
   }
 
   /**
-   * Unlabelled road network as quiet context: one path per class (two DOM nodes in all, no pointer
-   * events), every route drawn identically within its class so nothing hints at a question's answer.
-   * The 500–986 class only shows once zoomed in (CSS keyed on data-zoomed, set in applyTransform).
+   * Unlabelled road network as quiet context: one path per class, every route drawn identically
+   * within its class so nothing hints at a question's answer. The 500–986 class only shows from 1.8×.
    */
   setRoads(core: MultiLineString, secondary: MultiLineString) {
-    this.roadGroup.innerHTML = '';
-    this.geoEls = this.geoEls.filter(({ el }) => el.isConnected);
-    this.addPath(this.roadGroup, secondary, 'road road-minor');
-    this.addPath(this.roadGroup, core, 'road road-core');
+    this.base.setLayer('roadMinor', secondary);
+    this.base.setLayer('roadCore', core);
   }
 
   /** City/town name labels (see labels.ts); shown only through showCityLabels. */
@@ -217,18 +170,20 @@ export class MapView {
 
   setInsets(i: Partial<Insets>) { this.insets = { ...this.insets, ...i }; }
 
-  /** Fit the projection to the host box (excluding the top bar); called on resize. */
+  /** Fit the projection to the host box (excluding the top bar); called on resize and inset changes. */
   layout() {
     const w = this.host.clientWidth, h = this.host.clientHeight;
     if (!w || !h) return;
+    const { top, bottom, left, right } = this.insets;
+    const key = `${w}x${h}:${top},${bottom},${left},${right}`;
+    if (key === this.fitKey) return; // same box and insets: the projection is unchanged, skip re-projecting
+    this.fitKey = key;
     this.svg.attr('viewBox', `0 0 ${w} ${h}`).attr('width', w).attr('height', h);
     const pad = 18;
-    const { top, bottom, left, right } = this.insets;
     this.projection.fitExtent([[pad + left, top + pad], [w - pad - right, Math.max(top + 120, h - bottom - pad)]], this.outline);
     for (const { el, geom } of this.geoEls) el.setAttribute('d', this.path(geom as never) || '');
-    this.drawDots();
+    this.base.project(); // re-projects into cached Path2Ds; the repaint itself runs on the next frame
     this.labels?.project(this.projection);
-    this.terrain?.paint(this.t, this.projection, w, h);
     this.zoomer.translateExtent([[-w * 0.5, -h * 0.5], [w * 1.5, h * 1.5]]).extent([[0, 0], [w, h]]);
     this.applyTransform();
   }
@@ -240,8 +195,6 @@ export class MapView {
 
   private applyTransform() {
     this.zoomed.setAttribute('transform', this.t.toString());
-    // hard "paper cut-out" shadow keeps a constant on-screen offset at any zoom
-    this.shadow.setAttribute('transform', `translate(${5 / this.t.k},${7 / this.t.k})`);
     const place = (m: Marker) => {
       const [x, y] = this.screen(m.at);
       m.el.style.transform = `translate3d(${x}px, ${y}px, 0)`;
@@ -256,14 +209,14 @@ export class MapView {
       l.setAttribute('x2', String(x2)); l.setAttribute('y2', String(y2));
     }
     this.host.style.setProperty('--zoom', String(this.t.k));
-    // terrain canvas: CSS-transform the last painting now, repaint once the view settles
-    this.terrain?.follow(this.t, this.projection, this.host.clientWidth, this.host.clientHeight);
+    // base canvas: CSS-transform the last painting now, repaint once the gesture / transition ends
+    const zl = this.t.k >= 5 ? 3 : this.t.k >= 3 ? 2 : this.t.k >= 1.8 ? 1 : 0;
+    this.base.follow(this.t, this.host.clientWidth, this.host.clientHeight, zl);
     this.labels?.follow(this.t, this.host.clientWidth, this.host.clientHeight);
     const zoomedIn = this.t.k >= 1.8 ? '1' : '0';
     if (this.host.dataset.zoomed !== zoomedIn) this.host.dataset.zoomed = zoomedIn;
-    // town dots: tier 1 always, tier 2 from 1.8×, tier 3 from 3×, tier 4 from 5×
-    const zl = String(this.t.k >= 5 ? 3 : this.t.k >= 3 ? 2 : this.t.k >= 1.8 ? 1 : 0);
-    if (this.host.dataset.zl !== zl) this.host.dataset.zl = zl;
+    // town-dot zoom level (tier 1 always, tier 2 from 1.8×, tier 3 from 3×, tier 4 from 5×), for CSS / QA
+    if (this.host.dataset.zl !== String(zl)) this.host.dataset.zl = String(zl);
   }
 
   // ---------------------------------------------------------------- markers
@@ -352,13 +305,9 @@ export class MapView {
   setZone(zone: Zone | null, all: Zone[], duration = 800) {
     const changed = (zone?.id ?? null) !== (this.zone?.id ?? null);
     this.zone = zone;
-    if (changed || !this.zoneGroup.childElementCount) {
-      this.zoneGroup.innerHTML = '';
-      this.geoEls = this.geoEls.filter(({ el }) => el.isConnected);
-      if (zone) {
-        for (const z of all) if (z.id !== zone.id) this.addPath(this.zoneGroup, z.geometry, 'zone-dim');
-        this.addPath(this.zoneGroup, zone.geometry, 'zone-edge');
-      }
+    if (changed) {
+      this.base.setLayer('zoneDim', zone ? { type: 'GeometryCollection', geometries: all.filter((z) => z.id !== zone.id).map((z) => z.geometry) } : null);
+      this.base.setLayer('zoneEdge', zone ? zone.geometry : null);
     }
     this.resetView(duration);
   }

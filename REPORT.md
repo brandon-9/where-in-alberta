@@ -47,16 +47,12 @@ It shows km off, a counting-up score and a mini locator map.
     is the plain cream paper of the map and its edge is simply where the Parkland tint stops;
   - granite stipple on the Canadian Shield.
   Details:
-  - **How it's drawn**: everything is painted into **one canvas** under the SVG map: the paper, the
-    cut-out shadow, the tints and the marks.
-    - During a pinch or zoom animation the canvas is only moved with a CSS transform, so there is no
-      per-frame drawing.
-    - It is repainted once the view has been still for about 220 ms, and only if it is visibly
-      stretched (more than about 10%) or an edge could show.
-    - Repaints use up to 2× pixel density and at most 4 MP. Marks keep a constant on-screen size and
-      are anchored to the map, so they stay crisp at any zoom and don't slide.
-  - **Background only**: it sits under the grid, lakes, roads, dots, zones, pins and labels, and has
-    no pointer events. `?terrain=0` turns it off for A/B checks.
+  - **How it's drawn**: since the zoom-freeze fixes (see "Zoom performance" below) the landscape is
+    part of the single **base-map canvas** under the SVG (`src/basemap.ts`, painter in
+    `src/landscape.ts`), together with the paper, shadow, grid, lakes, roads, dots, zones and edge.
+    Marks keep a constant on-screen size and are anchored to the map, so they stay crisp at any zoom
+    and don't slide.
+  - **Background only**: no pointer events. `?terrain=0` turns the landscape off for A/B checks.
   - **Frame times** (`node scripts/perf-zoom.mjs`, production build, Chromium, 390×844 at DPR 3,
     **6× CPU throttle**, two zoom bursts each followed by a pause):
 
@@ -79,17 +75,15 @@ It shows km off, a counting-up score and a mini locator map.
   - **Lakes**: all 59 bundled lakes in one soft-blue path with a single style. In lake mode the answer
     lake looks exactly like the others until the reveal draws its highlight on top, which is
     unchanged.
-  - **Dots**: all 690 places, one SVG path per difficulty tier. Each place is a zero-length
-    round-capped stroke with a non-scaling width, so every dot in a tier is identical and keeps its
-    screen size at any zoom.
-    - The answer is just another point in its tier's path. It has no element, order, animation or
-      hit area of its own.
+  - **Dots**: all 690 places, painted in the base-map canvas, one fill per difficulty tier in screen
+    space, so every dot in a tier is identical and keeps its screen size at any zoom.
+    - The answer is just another point in its tier. It has no element, order, animation or hit area
+      of its own.
     - Sizes: cities and big towns 6 px, towns 3.8 px, villages and prominent hamlets 3 px, other
       hamlets and summer villages 2.4 px.
     - Tier 1 shows at all zoom levels, tier 2 from 1.8×, tier 3 from 3× and tier 4 from 5×.
-  - **Taps and speed**: both layers have `pointer-events: none`, so taps pass straight to the map and
-    the pin lands exactly where you tap; a full round played by taps passes. Zooming in and out with
-    4× CPU throttling at DPR 3 held 16.7 ms per frame (median and 95th percentile).
+  - **Taps**: nothing on the map is hit-testable except the `<svg>` itself, so the pin lands exactly
+    where you tap; a full round played by taps passes.
   - **Give-away note**: as the owner asked, the dots mean a place question's answer is always one of
     the dots of its tier once you are zoomed in far enough. They show where towns are, not which
     one is the answer.
@@ -380,7 +374,8 @@ Screenshots (390 px):
 - `pointer-events: none`, so taps go straight through to the map.
 
 **Performance:**
-- Placement runs only once the view has been still for 200 ms, never per frame. It takes 2–12 ms at
+- Placement runs 200 ms after a gesture or zoom transition ends (never while fingers are down),
+  never per frame. It takes 2–12 ms at
   6× CPU throttle (about 0.3–2 ms unthrottled).
 - Between placements the label group rides along with the zoomed map group (its transform cancels
   the placed view), so there is no JS per frame. If a pinch scales it beyond 0.8–1.25× it fades out
@@ -413,6 +408,135 @@ and appear as you zoom in. Collision-free labels took priority over "every city 
   - /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/22-labels-highway-question-province-390.png
   - /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/23-labels-highway-question-zoomed-390.png (3×, Calgary to Lethbridge)
 - Highway reveal with labels: /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/24-labels-highway-reveal-390.png
+
+## Zoom performance: the zoom-freeze fixes (owner item 34)
+
+The owner's symptom on an iPhone was "a few times it kinda freezes when zooming around". I applied
+the fix plan from the perf review
+(`/Users/mac-mini/orca/workspaces/pin-alberta/perf-review/PERF_REVIEW.md`) in order:
+
+1. **`layout()` only re-projects when something changed.**
+   - It returns early when the map box and insets are the same. That was every Next tap, round
+     start, menu and summary.
+   - The ResizeObserver now runs it once, on the next frame. `window.resize` → `syncInsets()` still
+     calls it, but the second call is free.
+2. **No hit-testing on map layers.** `.map-svg * { pointer-events: none }`; taps are handled on the
+   `<svg>` itself from coordinates.
+3. **Cheaper vector styling for what stays in SVG.**
+   - Trail paths use `fill-opacity`/`stroke-opacity` instead of element `opacity`.
+   - Fill-only paths have no `non-scaling-stroke`.
+   - The old base-layer styles are gone with step 4.
+4. **Static base map in one canvas (`src/basemap.ts`).**
+   - **One canvas holds** the paper and its shadow, the natural-region landscape (`src/landscape.ts`
+     is now only its painter), the graticule and DLS meridians, lakes, roads, town dots, the zone
+     dims and edge, and the province edge. It is the same canvas the terrain used, so there is still
+     only one.
+   - **Projection:** once per `layout()`, cached as `Path2D`. A repaint is only `setTransform` plus
+     fill/stroke. Line widths and dashes are divided by the zoom factor, so lines look as before
+     without `vector-effect`.
+   - **During a pinch, pan or zoom transition:** only a CSS transform. It is repainted on the next
+     frame after the gesture or transition **ends** (d3-zoom `end` + 90 ms).
+     - While fingers are down it is never repainted, except if the bitmap would be stretched past
+       0.67–1.5× or an edge would show.
+     - Paints never run synchronously in `layout()` or an input handler.
+   - **Dots:** drawn in screen space, one fill per tier, so every dot of a tier looks identical.
+     Roads stay translucent but are one stroke per class, so overlapping routes don't darken.
+   - **What stays in SVG/DOM above the canvas:** the game marks (trail, answer highlight, connector,
+     pins, reveal labels) and the city labels. City-label placement now also waits for the gesture
+     to end.
+   - **Backing store:** up to 3× pixel density, capped at 4 MP (iOS canvas memory). Measured repaint
+     time is 0.4–2 ms of main thread.
+
+**Measurements:** the review's own harness (`perf-artifacts/harness/run2.mjs`, same 12 scenarios,
+including Next-then-pinch and deep zoom after a lake reveal).
+- **Builds:** frozen production builds of **before = 3f823e3** (this branch with responsive, prairie
+  and labels, before the fixes) and **after**.
+- **Setup:** 390×844 at DPR 3, Chromium with 6× CPU throttle and WebKit on the Mac at 1×.
+- The review's own baseline (00aba12) is shown alongside.
+
+**Chromium, 6× CPU throttle**: raster per frame p50/p95 ms · raster ms per gesture-second; main-thread tasks > 50 ms (count, max ms)
+
+| scenario | review baseline (00aba12) raster | before (3f823e3) raster | **after** raster | review long tasks | before long tasks | **after** long tasks |
+|---|---|---|---|---|---|---|
+| all-places | 0/19.9 · 302 | 0/16.2 · 241 | **0/0.1 · 1** | 0, 0 | 0, 0 | **58, 212.9** |
+| zone-central | 0.1/29.5 · 410 | 0.1/22.1 · 354 | **0/0 · 1** | 0, 0 | 0, 0 | **54, 181.1** |
+| highway | 0/18.9 · 293 | 0/17.2 · 272 | **0/0.4 · 8** | 0, 0 | 0, 0 | **58, 207.1** |
+| lake | 0/18.5 · 294 | 0/16.4 · 252 | **0/0.4 · 8** | 0, 0 | 0, 0 | **60, 210.9** |
+| menu | 10/16.8 · 246 | 4.8/12.5 · 111 | **0.1/0.2 · 0** | 0, 0 | 0, 0 | **62, 169.7** |
+| wheel | 0/17.7 · 230 | 0/15.2 · 206 | **0/0.1 · 1** | 0, 0 | 1, 55.4 | **8, 212.4** |
+| reveal-hw | 14/20.5 · 358 | 12.2/16.7 · 245 | **0.2/1.2 · 6** | 0, 0 | 2, 82.8 | **60, 208.8** |
+| reveal-lake | 12/22.4 · 352 | 11.5/18.4 · 233 | **0.1/1 · 4** | 1, 82.2 | 1, 68 | **58, 230.1** |
+| reveal-place | 14.9/18.9 · 313 | 11.8/18.3 · 227 | **0/0.1 · 1** | 0, 0 | 2, 83.2 | **58, 209** |
+| after-reveal-hw | 17.1/25.6 · 424 | 14.1/19 · 263 | **0.7/1.2 · 10** | 0, 0 | 2, 57.7 | **58, 174.6** |
+| after-reveal-lake | 17.1/32.1 · 538 | 21.3/38.8 · 394 | **0.3/3.1 · 11** | 10, 91.4 | 16, 82.6 | **60, 153.1** |
+| next-pinch | 0.1/32.1 · 691 | 0/18.5 · 523 | **0/0.2 · 5** | 5, 100.9 | 10, 109.5 | **50, 188.5** |
+
+**WebKit (Mac, 1×)**: render update p50/p95/max ms; rAF interval p95/max ms
+
+| scenario | review baseline render | before render | **after** render | review rAF | before rAF | **after** rAF |
+|---|---|---|---|---|---|---|
+| all-places | 5/8/18 | 6/9/24 | **1/3/7** | 18/23 | 20/26 | **18/22** |
+| zone-central | 5/9/19 | 6/10/28 | **1/4/6** | 19/29 | 20/32 | **18/21** |
+| highway | 5/7/12 | 6/11/26 | **1/2/4** | 19/22 | 19/26 | **18/22** |
+| lake | 5/7/13 | 6/11/25 | **1/3/6** | 19/23 | 20/25 | **19/22** |
+| menu | 5/8/18 | 6/10/25 | **0/2/9** | 19/28 | 19/25 | **19/21** |
+| wheel | 5/9/17 | 6/12/21 | **1/5/6** | 18/23 | 18/26 | **18/21** |
+| reveal-hw | 5/8/19 | 7/11/27 | **1/3/10** | 19/29 | 20/34 | **19/32** |
+| reveal-lake | 4/7/25 | 6/11/33 | **1/3/8** | 25/64 | 24/39 | **19/25** |
+| reveal-place | 5/8/20 | 6/10/23 | **1/3/8** | 22/34 | 22/34 | **19/31** |
+| after-reveal-hw | 5/7/10 | 7/12/23 | **1/3/7** | 20/52 | 20/27 | **19/22** |
+| after-reveal-lake | 4/6/16 | 6/12/39 | **1/3/6** | 30/46 | 26/45 | **19/23** |
+| next-pinch | 4/7/46 | 1/9/23 | **1/4/10** | 18/49 | 19/51 | **18/26** |
+
+**How to read the Chromium long-task column:**
+- "After" shows about 58 long tasks of 150–230 ms per headless run. They are almost entirely
+  compositor `Commit`: headless Chromium has no GPU canvas, so it uploads each canvas repaint in
+  software on the throttled main thread. That is the review's footnote ¹ for its fixC prototype.
+  Mine has more because it also repaints mid-pinch past 1.5× stretch.
+- The review therefore re-measured in full Chromium with a GPU canvas. Same here (`GPU=1`, 6×
+  throttle):
+
+| scenario | before: rAF p95/max · long tasks (max) · render update p50/p95/max | **after** |
+|---|---|---|
+| zone-central | 16.8/50 · 0 · 0.6/2/15.3 | **16.7/16.8 · 0 · 0.2/1.5/3.3** |
+| lake | 16.7/116.6 · 0 · 0.8/2.4/16 | **16.8/16.8 · 0 · 0.4/2/5.8** |
+| after-reveal-lake (deep zoom) | 16.8/66.7 · 16 (74 ms) · 0.5/2.6/70.1 | **16.7/16.8 · 0 · 0.2/2.3/4.2** |
+| next-pinch | 16.8/83.3 · 8 (88 ms) · 1/5.1/29 | **16.7/16.8 · 0 · 0.2/2.4/13.3** |
+
+Safari's 2D canvas is GPU-backed on iOS, so the WebKit table and this GPU run are the relevant
+ones for the owner's phone.
+
+**Targeted checks (review scripts):**
+- **Deep zoom** (`deep.mjs`, Pigeon Lake reveal then pinches to 36.9×, 6×):
+  - touch hit-testing: 1,452 ms total (max 71 ms) → **2 ms** (max 0.7 ms);
+  - raster: 6,009 → **119 ms**.
+- **`layout()` / resize** (`resize.mjs`):
+  - a `resize` with an unchanged size: Chromium 6× 52–84 ms → **0–1.3 ms**; WebKit 25–35 ms →
+    **0–1 ms**;
+  - a real viewport change, to the next frame: WebKit 46–93 → **30–61 ms**;
+  - headless Chromium at 6× is slower, 167–177 → 208–226 ms. The repaint after a real size change
+    is software-rasterised there (see above).
+- **Gesture rule** (CDP touch, Chromium): no repaint during a 600 ms pause with two fingers down.
+  There were forced repaints only past 1.5× stretch, then one repaint 95 ms after `touchEnd`.
+- **No regressions:**
+  - the screenshots match the old SVG rendering (04 Calmar reveal is pixel-identical);
+  - responsive QA subset: 120/120 pass;
+  - a full mix round played by taps has no errors, and labels follow the question type.
+
+**Trade-offs and what's left:**
+- **Mid-gesture look:** while pinching, the base map is a scaled bitmap (slightly soft), and it
+  sharpens about 0.1 s after the fingers lift. The town-dot tier and minor roads change at that
+  repaint, not mid-pinch.
+- **Zone overlay:** it no longer fades in over 0.6 s; it appears with the repaint.
+- **Not applied** (outside the four steps I was asked for):
+  - the review's step 5: low-zoom simplified lakes/roads, and capping zoom at 20×;
+  - fix #6: fit the projection once, so a real viewport change wouldn't re-project;
+  - `touch-action: none` on the whole app, against Safari page-zoom when a pinch starts on the
+    card;
+  - the idle `.tapdot` box-shadow animation;
+  - the SVG `#lake-hatch` pattern used by the lake reveal.
+- **Not tested on an iPhone.** The review's recommended device check still stands: Safari Web
+  Inspector → Timelines, pinch after Next and after a lake reveal.
 
 ## Screenshots
 
@@ -468,7 +592,7 @@ and appear as you zoom in. Collision-free labels took priority over "every city 
 - **Reveal framing on notch phones**: the map's top inset now follows the HUD including the notch,
   but the reveal's own framing (`fitBounds` + minimum span in map.ts) can still put a northern
   answer's label close to the progress counter on a 430 × 932 notch phone (see
-  2x-reveal-highway-430x932.png). Left for the zoom-performance rework of map.ts.
+  2x-reveal-highway-430x932.png). Still open: the zoom-performance work did not change the reveal framing.
 - **Not tested on a real phone**: pinch-zoom and pan were only exercised in Playwright's mobile
   emulation.
 - **Rebuilding data**: OpenStreetMap's Overpass servers were often at capacity. The build script

@@ -1,0 +1,216 @@
+// The static base map, painted into ONE <canvas> under the SVG (perf review item 34, step 4):
+// the paper and its cut-out shadow, the natural-region landscape, graticule, DLS meridians, lakes,
+// roads, town dots, the zone overlay and the province edge.
+//
+// Why: the vector base map was ~24k path vertices that the browser re-rasterised on every pinch or
+// pan frame (and re-laid-out in WebKit, because of non-scaling strokes). Now:
+//  - Geometry is projected once per layout() and cached as Path2D; a repaint is only
+//    setTransform + fill/stroke (no reprojection). Stroke widths and dashes are divided by the
+//    zoom factor, so lines keep their on-screen width without vector-effect.
+//  - While a gesture or a zoom transition runs, the canvas is only moved and scaled with a CSS
+//    transform (compositor work, nothing repainted). It is repainted once the gesture ends, or
+//    mid-gesture only if the bitmap would be stretched past 0.67–1.5× or an edge would show.
+//  - Paints run in requestAnimationFrame, never synchronously in layout() or an input handler, and
+//    the settle repaint never fires while fingers are still down (d3-zoom start/end).
+//  - The canvas covers a 20% margin around the viewport so short pans don't expose its edge, and
+//    its backing store is capped (iOS canvas memory limits).
+// Game marks (pins, answer highlight, trail, connector) and the city labels stay in SVG/DOM above it.
+import { geoGraticule, geoPath, type GeoProjection } from 'd3-geo';
+import type { ZoomTransform } from 'd3-zoom';
+import type { FeatureCollection, Geometry } from 'geojson';
+import type { LonLat } from './types';
+import type { Landscape } from './landscape';
+
+type Layer = 'graticule' | 'meridians' | 'lakes' | 'roadMinor' | 'roadCore' | 'zoneDim' | 'zoneEdge';
+interface Stroke { color: string; w: number; dash?: number[]; cap?: CanvasLineCap }
+
+const PAPER = '#f8efdc', SHADOW = 'rgba(11, 36, 44, 0.85)', EDGE = '#10262e';
+// Colours are the old SVG styles with their element opacity folded into the colour (same look).
+const GRATICULE: Stroke = { color: '#d9c79d', w: 0.8, dash: [1, 5], cap: 'round' };
+const MERIDIAN: Stroke = { color: '#cdb684', w: 1.2, dash: [6, 6] };
+const LAKE_FILL = 'rgba(169, 207, 230, 0.75)', LAKE_LINE: Stroke = { color: 'rgba(141, 187, 216, 0.75)', w: 0.6 };
+// Roads: one Path2D per class, so overlapping routes don't draw darker (one stroke = one coverage mask).
+const ROAD_CORE: Stroke = { color: 'rgba(185, 154, 107, 0.5)', w: 1.2, cap: 'round' };
+const ROAD_CORE_ZOOMED: Stroke = { color: 'rgba(185, 154, 107, 0.42)', w: 1.4, cap: 'round' };
+const ROAD_MINOR: Stroke = { color: 'rgba(201, 178, 138, 0.32)', w: 0.8, cap: 'round' }; // only from 1.8×
+const ZONE_DIM = 'rgba(159, 180, 180, 0.55)';
+const ZONE_EDGE: Stroke = { color: 'rgba(16, 38, 46, 0.7)', w: 2, dash: [2, 5], cap: 'round' };
+// Town dots: [tier, from zoom level, diameter px, alpha]; zoom levels as map.ts zl(): 1 = 1.8×, 2 = 3×, 3 = 5×.
+// Smallest tier first so the biggest places sit on top. Every dot of a tier is identical.
+const DOTS: [number, number, number, number][] = [[4, 3, 2.4, 0.4], [3, 2, 3, 0.45], [2, 1, 3.8, 0.5], [1, 0, 6, 0.55]];
+const DOT_RGB = '111, 127, 122';
+
+const MARGIN = 0.2;       // fraction of the viewport painted beyond each edge
+const MAX_DPR = 3;
+const MAX_PIXELS = 4e6;   // backing-store cap (iOS canvas memory)
+const SETTLE_MS = 90;     // after a gesture / transition ends
+
+export class BaseMap {
+  readonly canvas: HTMLCanvasElement;
+  private ctx: CanvasRenderingContext2D;
+  private geoms = new Map<Layer, Geometry | object>();
+  private paths = new Map<Layer, Path2D>();
+  private outlineP: Path2D | null = null;
+  private dotSets: { tier: number; pts: LonLat[]; xy: [number, number][] }[] = [];
+  private landscape: Landscape | null = null;
+  private view: { t: ZoomTransform; w: number; h: number; zl: number } | null = null;
+  private painted: { k: number; x: number; y: number; w: number; h: number; zl: number } | null = null;
+  private active = false;
+  private timer = 0;
+  private raf = 0;
+
+  constructor(host: HTMLElement, private projection: GeoProjection, private outline: FeatureCollection) {
+    this.canvas = document.createElement('canvas');
+    this.canvas.className = 'basemap';
+    this.canvas.setAttribute('aria-hidden', 'true');
+    host.prepend(this.canvas);
+    this.ctx = this.canvas.getContext('2d')!;
+    this.geoms.set('graticule', geoGraticule().extent([[-121, 48], [-109, 61]]).step([1, 1])());
+    // Dominion Land Survey meridians W5 (114°W) and W6 (118°W); W4 (110°W) is the Saskatchewan border.
+    this.geoms.set('meridians', { type: 'MultiLineString', coordinates: [-114, -118].map((lon) => Array.from({ length: 23 }, (_, i) => [lon, 48.5 + i * 0.55])) });
+  }
+
+  // ------------------------------------------------------------------ content
+  setLandscape(l: Landscape) { this.landscape = l; l.project(this.projection); this.request(); }
+  setLayer(layer: Layer, geom: Geometry | object | null) {
+    if (geom) this.geoms.set(layer, geom); else this.geoms.delete(layer);
+    this.projectLayer(layer);
+    this.request();
+  }
+  setDots(byTier: Map<number, LonLat[]>) {
+    this.dotSets = [...byTier].map(([tier, pts]) => ({ tier, pts, xy: [] }));
+    this.projectDots();
+    this.request();
+  }
+
+  /** Re-project everything: only when the map's fit changes (layout). */
+  project() {
+    this.outlineP = new Path2D(geoPath(this.projection)(this.outline) || '');
+    for (const layer of this.geoms.keys()) this.projectLayer(layer);
+    this.projectDots();
+    this.landscape?.project(this.projection);
+    this.painted = null;
+    this.request();
+  }
+  private projectLayer(layer: Layer) {
+    const g = this.geoms.get(layer);
+    if (g) this.paths.set(layer, new Path2D(geoPath(this.projection)(g as never) || ''));
+    else this.paths.delete(layer);
+  }
+  private projectDots() {
+    for (const s of this.dotSets) {
+      s.xy = [];
+      for (const p of s.pts) { const q = this.projection(p); if (q) s.xy.push([q[0], q[1]]); }
+    }
+  }
+
+  // ------------------------------------------------------------------ following the view
+  /** d3-zoom start/end (gestures and transitions): no settle repaint while active. */
+  gesture(on: boolean) {
+    this.active = on;
+    clearTimeout(this.timer);
+    if (!on && !this.fresh()) this.timer = window.setTimeout(() => this.request(), SETTLE_MS);
+  }
+
+  /** Called on every zoom frame: moves the last painting with a CSS transform; repaints only when needed. */
+  follow(t: ZoomTransform, w: number, h: number, zl: number) {
+    this.view = { t, w, h, zl };
+    const p = this.painted;
+    if (!p || p.w !== w || p.h !== h) { this.request(); return; }
+    const s = t.k / p.k, mx = w * MARGIN, my = h * MARGIN;
+    const dx = t.x - s * p.x, dy = t.y - s * p.y; // where the painted view's origin now sits on screen
+    this.canvas.style.transform = `translate(${dx - s * mx}px, ${dy - s * my}px) scale(${s})`;
+    if (this.active) {
+      // mid-gesture: repaint only if the bitmap would look broken (edge showing, or badly stretched)
+      const covers = dx - s * mx <= 0 && dy - s * my <= 0 && dx + s * (w + mx) >= w && dy + s * (h + my) >= h;
+      if (!covers || s > 1.5 || s < 0.67) this.request();
+      return;
+    }
+    clearTimeout(this.timer);
+    if (!this.fresh()) this.timer = window.setTimeout(() => this.request(), SETTLE_MS);
+  }
+
+  /** Is the current bitmap a faithful picture of the current view? */
+  private fresh(): boolean {
+    const p = this.painted, v = this.view;
+    if (!p || !v || p.w !== v.w || p.h !== v.h || p.zl !== v.zl) return false;
+    const s = v.t.k / p.k, mx = v.w * MARGIN, my = v.h * MARGIN;
+    const dx = v.t.x - s * p.x, dy = v.t.y - s * p.y;
+    const covers = dx - s * mx <= 0 && dy - s * my <= 0 && dx + s * (v.w + mx) >= v.w && dy + s * (v.h + my) >= v.h;
+    return covers && s > 0.92 && s < 1.12;
+  }
+
+  /** Paint on the next animation frame (coalesced). */
+  request() {
+    if (this.raf) return;
+    this.raf = requestAnimationFrame(() => { this.raf = 0; this.paint(); });
+  }
+
+  // ------------------------------------------------------------------ painting
+  private paint() {
+    clearTimeout(this.timer);
+    const v = this.view;
+    if (!v || !v.w || !v.h || !this.outlineP) return;
+    const { t, w, h, zl } = v;
+    const t0 = performance.now();
+    const mx = w * MARGIN, my = h * MARGIN, cw = w + 2 * mx, ch = h + 2 * my;
+    let dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
+    if (cw * ch * dpr * dpr > MAX_PIXELS) dpr = Math.sqrt(MAX_PIXELS / (cw * ch));
+    const bw = Math.round(cw * dpr), bh = Math.round(ch * dpr);
+    if (this.canvas.width !== bw || this.canvas.height !== bh) { this.canvas.width = bw; this.canvas.height = bh; }
+    this.canvas.style.width = `${cw}px`;
+    this.canvas.style.height = `${ch}px`;
+    const c = this.ctx, k = t.k;
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.clearRect(0, 0, bw, bh);
+    // map coordinates → device pixels (ox/oy: a constant on-screen offset)
+    const toMap = (ox = 0, oy = 0) => c.setTransform(dpr * k, 0, 0, dpr * k, dpr * (t.x + mx + ox), dpr * (t.y + my + oy));
+    const stroke = (p: Path2D | undefined, st: Stroke) => {
+      if (!p) return;
+      c.strokeStyle = st.color; c.lineWidth = st.w / k; c.lineCap = st.cap ?? 'butt';
+      c.setLineDash((st.dash ?? []).map((x) => x / k));
+      c.stroke(p);
+    };
+    c.lineJoin = 'round';
+
+    // hard "paper cut-out" shadow (constant on-screen offset), then the paper
+    toMap(5, 7); c.fillStyle = SHADOW; c.fill(this.outlineP);
+    toMap(); c.fillStyle = PAPER; c.fill(this.outlineP);
+    c.save();
+    c.clip(this.outlineP);
+    this.landscape?.paint(c, dpr, k);
+    stroke(this.paths.get('graticule'), GRATICULE);
+    stroke(this.paths.get('meridians'), MERIDIAN);
+    const lakes = this.paths.get('lakes');
+    if (lakes) { c.fillStyle = LAKE_FILL; c.fill(lakes); stroke(lakes, LAKE_LINE); }
+    if (zl >= 1) stroke(this.paths.get('roadMinor'), ROAD_MINOR);
+    stroke(this.paths.get('roadCore'), zl >= 1 ? ROAD_CORE_ZOOMED : ROAD_CORE);
+    // town dots: constant screen size, drawn in screen space, skipping those outside the canvas
+    c.setTransform(dpr, 0, 0, dpr, dpr * mx, dpr * my);
+    for (const [tier, minZl, px, a] of DOTS) {
+      const set = this.dotSets.find((d) => d.tier === tier);
+      if (!set || zl < minZl) continue;
+      c.fillStyle = `rgba(${DOT_RGB}, ${a})`;
+      c.beginPath();
+      const r = px / 2;
+      for (const [x, y] of set.xy) {
+        const sx = k * x + t.x, sy = k * y + t.y;
+        if (sx < -mx || sy < -my || sx > w + mx || sy > h + my) continue;
+        c.moveTo(sx + r, sy); c.arc(sx, sy, r, 0, Math.PI * 2);
+      }
+      c.fill();
+    }
+    toMap();
+    const dim = this.paths.get('zoneDim');
+    if (dim) { c.fillStyle = ZONE_DIM; c.fill(dim); }
+    stroke(this.paths.get('zoneEdge'), ZONE_EDGE);
+    c.restore();
+    toMap();
+    stroke(this.outlineP, { color: EDGE, w: 2.5 });
+    c.setLineDash([]);
+
+    this.painted = { k, x: t.x, y: t.y, w, h, zl };
+    this.canvas.style.transform = `translate(${-mx}px, ${-my}px)`;
+    this.canvas.dataset.paintMs = (performance.now() - t0).toFixed(1); // read by the perf checks
+  }
+}

@@ -7,7 +7,8 @@
 //    had last time, then right / left / above / below its dot, preferring sides that stay inside the
 //    province, and is dropped if every side would touch another label or the dot of a bigger place
 //    (a big city may cover a small town's dot; that town then goes unlabelled). Labels never overlap.
-//  - Performance: placement runs once the view has been still for 200 ms, never per frame. The SVG
+//  - Performance: placement runs 200 ms after a gesture or zoom transition ends (never while fingers
+//    are down), never per frame. The SVG
 //    group sits inside the zoomed map group with the inverse of the transform it was placed at, so
 //    while a pan or pinch runs it simply rides along with the map (no JS per frame). If the zoom
 //    drifts too far from the placed scale (text would look stretched) the group fades out until it
@@ -44,6 +45,7 @@ export class CityLabels {
   private stale = false;
   private timer = 0;
   private view: { t: ZoomTransform; w: number; h: number } | null = null;
+  private active = false; // a gesture or zoom transition is running: never place mid-gesture
   private land: Path2D | null = null;
   private reserved: Reserved[] = [];
   /** Screen boxes (px, map-host coordinates) to keep clear at placement time: HUD, zoom buttons. */
@@ -97,6 +99,14 @@ export class CityLabels {
     if (this.on) this.place();
   }
 
+  /** d3-zoom start/end: hold placement while fingers are down (or a transition runs), place after. */
+  gesture(on: boolean) {
+    this.active = on;
+    clearTimeout(this.timer);
+    const p = this.placedAt, v = this.view;
+    if (!on && this.on && v && !(p && p.k === v.t.k && p.x === v.t.x && p.y === v.t.y)) this.timer = window.setTimeout(() => this.place(), SETTLE_MS);
+  }
+
   /** Called on every zoom frame by the map: only bookkeeping, plus one debounced placement. */
   follow(t: ZoomTransform, w: number, h: number) {
     this.view = { t, w, h };
@@ -107,7 +117,7 @@ export class CityLabels {
     if (stale !== this.stale) { this.stale = stale; this.g.classList.toggle('stale', stale); }
     if (p && p.k === t.k && p.x === t.x && p.y === t.y) return;
     clearTimeout(this.timer);
-    this.timer = window.setTimeout(() => this.place(), SETTLE_MS);
+    if (!this.active) this.timer = window.setTimeout(() => this.place(), SETTLE_MS);
   }
 
   private measure() {

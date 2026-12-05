@@ -29,7 +29,7 @@ async function run(query, label) {
     const longTasks = [];
     const po = new PerformanceObserver((l) => l.getEntries().forEach((e) => longTasks.push(Math.round(e.duration))));
     po.observe({ type: 'longtask' });
-    const canvas = document.querySelector('canvas.terrain');
+    const canvas = document.querySelector('canvas.basemap');
     const mo = canvas && new MutationObserver(() => paints.push(+canvas.dataset.paintMs));
     mo?.observe(canvas, { attributes: true, attributeFilter: ['data-paint-ms'] });
     for (let i = 0; i < 80; i++) {
