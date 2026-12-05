@@ -4,7 +4,7 @@ A mobile-first browser game for learning where Alberta's places, highways and la
 We name a town, hamlet, highway or lake; you drop a pin on a blank map of the province; the
 answer is revealed with the distance you were off and a score.
 
-- **Places**: 683 cities, towns, villages, summer villages, hamlets, Métis settlements and the two
+- **Places**: 690 cities, towns, villages, summer villages, hamlets, Métis settlements and the two
   urban service areas (Fort McMurray, Sherwood Park). Difficulty runs from cities to hamlets.
 - **Highways**: every core 1–216 route plus the longer 500–986 roads. Answer by pinning **any
   point on the route**; distance is measured to the nearest point of the highway line. When you

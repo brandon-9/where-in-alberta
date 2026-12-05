@@ -16,7 +16,7 @@ const shots = [
   ['02-question-place-390', '?q=calmar&level=2', phone, 1200],
   ['03-pin-dropped-390', '?q=pipestone&level=3&pin=53.10,-113.70', phone, 1400],
   ['04-correct-reveal-calmar-390', '?q=calmar&level=2&pin=53.27,-113.83&reveal=1', phone, 3600],
-  ['05-wrong-highway-reveal-390', '?q=hwy:628&level=3&pin=50.9,-113.3&reveal=1', phone, 4200],
+  ['05-wrong-highway-reveal-390', '?q=hwy:616&level=3&pin=51.2,-113.3&reveal=1', phone, 4200],
   ['06-wrong-core-highway-390', '?q=hwy:43&level=1&pin=53.2,-111.2&reveal=1', phone, 4200],
   ['07-lake-reveal-390', '?q=lake:pigeon lake&level=1&pin=53.3,-114.4&reveal=1', phone, 3600],
   ['08-question-highway-390', '?q=hwy:881&level=3', phone, 1200],

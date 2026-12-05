@@ -97,7 +97,8 @@ for (const [ref, near, far] of expect) {
   const ls = linesOf(h.geometry);
   const nearD = near.map((n) => { const p = P(n); return p ? `${n} ${distToLines([p.lon, p.lat], ls).toFixed(1)}` : `${n} ?`; });
   const farD = far.map((n) => { const p = P(n); return p ? `${n} ${Math.round(distToLines([p.lon, p.lat], ls))}` : `${n} ?`; });
-  const ok = near.every((n) => { const p = P(n); return p && distToLines([p.lon, p.lat], ls) < 6; }) && far.every((n) => { const p = P(n); return p && distToLines([p.lon, p.lat], ls) > 30; });
+  const tol = ref === '201' || ref === '216' ? 15 : ref === '43' ? 8 : 6; // ring roads circle the city centre point
+  const ok = near.every((n) => { const p = P(n); return p && distToLines([p.lon, p.lat], ls) < tol; }) && far.every((n) => { const p = P(n); return p && distToLines([p.lon, p.lat], ls) > 30; });
   out(`Hwy ${ref} (${h.lenKm} km, ${h.axis}) ${ok ? 'OK ' : 'CHECK'} | near (km): ${nearD.join(', ')} | far (km): ${farD.join(', ')}`);
 }
 
@@ -105,14 +106,27 @@ for (const [ref, near, far] of expect) {
 out('\n## 3. Lakes: CGNDB name point vs bundled OSM polygon');
 const csvDir = path.join(RAW, 'cgn');
 const csv = fs.readFileSync(path.join(csvDir, fs.readdirSync(csvDir).find((f) => f.endsWith('.csv'))), 'utf8');
+function parseCSV(text) {
+  const rows = []; let row = [], field = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"') { if (text[i + 1] === '"') { field += '"'; i++; } else q = false; } else field += c; }
+    else if (c === '"') q = true; else if (c === ',') { row.push(field); field = ''; }
+    else if (c === '\n') { row.push(field.replace(/\r$/, '')); rows.push(row); row = []; field = ''; } else field += c;
+  }
+  const head = rows.shift().map((h) => h.replace(/^\uFEFF/, ''));
+  return rows.filter((r) => r.length === head.length).map((r) => Object.fromEntries(head.map((h, i) => [h, r[i]])));
+}
 const cgnLake = new Map();
-for (const row of csv.split('\n')) {
-  const m = row.match(/^([^,]+),("[^"]*"|[^,]*),[^,]*,[^,]*,[^,]*,([^,]*),[^,]*,LAKE,[^,]*,([-\d.]+),([-\d.]+)/);
-  if (m) { const n = m[2].replace(/"/g, ''); if (!cgnLake.has(n)) cgnLake.set(n, []); cgnLake.get(n).push([+m[5], +m[4]]); }
+for (const r of parseCSV(csv)) {
+  if (r['Concise Code'] !== 'LAKE') continue;
+  const n = r['Geographical Name'];
+  if (!cgnLake.has(n)) cgnLake.set(n, []);
+  cgnLake.get(n).push([+r.Longitude, +r.Latitude]);
 }
 let lakeOk = 0, lakeBad = [];
 for (const l of lakes) {
-  const pts = cgnLake.get(l.name) || [];
+  const pts = cgnLake.get(l.name) || cgnLake.get(l.osmName) || [];
   if (!pts.length) { out(`${l.name}: no CGNDB lake point with this exact name`); continue; }
   const best = pts.map((p) => ({ p, inside: inPoly(p, l.geometry), d: distToLines(p, linesOf(l.geometry)) })).sort((a, b) => (b.inside - a.inside) || a.d - b.d)[0];
   const good = best.inside || best.d < 3;

@@ -1,0 +1,113 @@
+## 1. Places: CGNDB coordinates (bundled) vs GeoNames (independent)
+name | bundled type | bundled lat,lon | GeoNames lat,lon | Δ km
+Calmar | town (pop 2183) | 53.2578,-113.8108 | 53.26683,-113.81874 | 1.13
+Pipestone | hamlet | 53.0536,-113.7947 | 53.05361,-113.79472 | 0.00
+Calgary | city (pop 1306784) | 51.0458,-114.0575 | 51.05011,-114.08529 | 2.00
+Edmonton | city (pop 1010899) | 53.5344,-113.4903 | 53.55014,-113.46871 | 2.26
+Red Deer | city (pop 100844) | 52.2686,-113.8103 | 52.26682,-113.802 | 0.60
+Lethbridge | city (pop 106550) | 49.6936,-112.8419 | 49.69999,-112.81856 | 1.82
+Grande Prairie | city (pop 70385) | 55.1708,-118.7961 | 55.16667,-118.80271 | 0.62
+Fort McMurray | urban service area | 56.6964,-111.3608 | 56.72676,-111.38103 | 3.59
+Medicine Hat | city (pop 63271) | 50.0408,-110.6767 | 50.03928,-110.67661 | 0.17
+Drumheller | town (pop 7909) | 51.4644,-112.7189 | 51.46171,-112.71011 | 0.68
+Canmore | town (pop 15990) | 51.0831,-115.3683 | 51.08335,-115.35206 | 1.13
+Peace River | town (pop 6619) | 56.2358,-117.2986 | 56.23715,-117.29176 | 0.45
+High Level | town (pop 3922) | 58.5181,-117.1289 | 58.51688,-117.13605 | 0.44
+Lac La Biche | hamlet | 54.7703,-111.9792 | 54.7669,-111.96861 | 0.78
+Nanton | town (pop 2167) | 50.3469,-113.7733 | 50.35008,-113.76866 | 0.48
+Vulcan | town (pop 1769) | 50.4042,-113.2606 | 50.40008,-113.25189 | 0.77
+Hinton | town (pop 9817) | 53.4111,-117.5628 | 53.40009,-117.58567 | 1.95
+Pincher Creek | town (pop 3622) | 49.4853,-113.9475 | 49.48328,-113.95195 | 0.39
+Wetaskiwin | city (pop 13409) | 52.9692,-113.3769 | 52.96683,-113.36869 | 0.61
+Smoky Lake | town (pop 1031) | 54.11,-112.4758 | 54.11687,-112.46863 | 0.90
+Thorsby | town (pop 967) | 53.2269,-114.0481 | 53.23343,-114.05205 | 0.77
+Warburg | village (pop 676) | 53.1783,-114.3208 | 53.18342,-114.31878 | 0.59
+Millet | town (pop 1890) | 53.0961,-113.4728 | 53.09415,-113.47056 | 0.26
+Sherwood Park | urban service area | 53.5339,-113.2903 | 53.51684,-113.3187 | 2.67
+max Δ in sample: 3.59 km
+Calmar ↔ Pipestone (hamlet): 22.7 km apart; Pipestone CGNDB IABLJ, legal land description 18-47-26-W4
+
+## 2. Highways: distance from bundled OSM route to towns it serves (CGNDB points)
+Hwy 1 (532 km, ew) OK  | near (km): Banff 1.3, Canmore 1.8, Calgary 2.3, Brooks 1.9, Medicine Hat 2.3 | far (km): Edmonton 275
+Hwy 2 (1257 km, ns) OK  | near (km): Red Deer 3.0, Leduc 1.1, Airdrie 0.9, Fort Macleod 0.2, Cardston 0.2 | far (km): Medicine Hat 197
+Hwy 3 (323 km, ew) OK  | near (km): Lethbridge 0.8, Fort Macleod 0.2, Medicine Hat 2.2, Taber 0.3 | far (km): Calgary 151
+Hwy 16 (645 km, ew) OK  | near (km): Jasper 0.7, Hinton 0.7, Edson 0.1, Vegreville 2.1, Lloydminster 0.0 | far (km): Calgary 281
+Hwy 43 (494 km, ew) OK  | near (km): Whitecourt 0.5, Valleyview 0.3, Grande Prairie 6.4 | far (km): Red Deer 148
+Hwy 63 (458 km, ns) OK  | near (km): Fort McMurray 0.3 | far (km): Calgary 340, Grande Prairie 379
+Hwy 9 (323 km, ew) OK  | near (km): Drumheller 0.5, Hanna 1.5, Oyen 3.8 | far (km): Edmonton 216
+Hwy 11 (318 km, ew) OK  | near (km): Rocky Mountain House 0.6, Sylvan Lake 2.9 | far (km): Lethbridge 291
+Hwy 40 (592 km, ns) OK  | near (km): Grande Cache 0.3 | far (km): Medicine Hat 276
+Hwy 201 (99 km, diag) OK  | near (km): Calgary 8.8 | far (km): Edmonton 264
+Hwy 216 (78 km, diag) OK  | near (km): Edmonton 9.6 | far (km): Calgary 267
+Hwy 28 (285 km, ew) OK  | near (km): Bonnyville 0.1, Cold Lake 1.7 | far (km): Calgary 292
+
+## 3. Lakes: CGNDB name point vs bundled OSM polygon
+Lake Athabasca (2131.7 km², tier 1): CGNDB point inside polygon OK
+Lake Claire (1412.3 km², tier 2): CGNDB point inside polygon OK
+Lesser Slave Lake (1145.5 km², tier 1): CGNDB point inside polygon OK
+Bistcho Lake (412.5 km², tier 2): CGNDB point inside polygon OK
+Utikuma Lake (290.7 km², tier 2): CGNDB point inside polygon OK
+Cold Lake (249.9 km², tier 1): CGNDB point inside polygon OK
+Lac la Biche (233.4 km², tier 1): CGNDB point inside polygon OK
+Calling Lake (137.5 km², tier 2): CGNDB point inside polygon OK
+Beaverhill Lake (126 km², tier 2): CGNDB point inside polygon OK
+Winefred Lake (125.4 km², tier 2): CGNDB point inside polygon OK
+Gordon Lake (116.5 km², tier 2): CGNDB point inside polygon OK
+Mamawi Lake (115.4 km², tier 2): CGNDB point inside polygon OK
+Pakowki Lake (113.7 km², tier 2): CGNDB point inside polygon OK
+Zama Lake (104.5 km², tier 2): CGNDB point inside polygon OK
+Hay Lake (104.3 km², tier 2): CGNDB point inside polygon OK
+North Wabasca Lake (99.6 km², tier 2): CGNDB point inside polygon OK
+Pigeon Lake (96.8 km², tier 1): CGNDB point inside polygon OK
+Buffalo Lake (89.8 km², tier 1): CGNDB point inside polygon OK
+Peerless Lake (81.2 km², tier 2): CGNDB point inside polygon OK
+Gull Lake (79.3 km², tier 1): CGNDB point inside polygon OK
+Wabamun Lake (78.9 km², tier 1): CGNDB point 0.0 km from shore OK
+Margaret Lake (78.4 km², tier 2): CGNDB point inside polygon OK
+Richardson Lake (77 km², tier 2): CGNDB point inside polygon OK
+Chip Lake (73 km², tier 2): CGNDB point inside polygon OK
+Baril Lake (69.7 km², tier 2): CGNDB point inside polygon OK
+Charles Lake (62.4 km², tier 3): CGNDB point 0.0 km from shore OK
+Lake Newell (61.4 km², tier 1): CGNDB point inside polygon OK
+South Wabasca Lake (61 km², tier 3): CGNDB point inside polygon OK
+Frog Lake (58.4 km², tier 3): CGNDB point inside polygon OK
+Lac Ste. Anne (56.2 km², tier 1): CGNDB point inside polygon OK
+Andrew Lake (54.1 km², tier 3): CGNDB point inside polygon OK
+Abraham Lake (53.3 km², tier 1): CGNDB point inside polygon OK
+Muriel Lake (53.2 km², tier 3): CGNDB point inside polygon OK
+Cardinal Lake (49.8 km², tier 3): CGNDB point inside polygon OK
+Sturgeon Lake (48.1 km², tier 3): CGNDB point inside polygon OK
+Wentzel Lake (47 km², tier 3): CGNDB point inside polygon OK
+McGregor Lake (46.1 km², tier 3): CGNDB point inside polygon OK
+Namur Lake (43.2 km², tier 3): CGNDB point inside polygon OK
+Sylvan Lake (42.2 km², tier 1): CGNDB point inside polygon OK
+Graham Lake (42 km², tier 3): CGNDB point inside polygon OK
+Colin Lake (42 km², tier 3): CGNDB point inside polygon OK
+Snipe Lake (41.5 km², tier 3): CGNDB point inside polygon OK
+Brazeau Reservoir (40.2 km², tier 3): CGNDB point inside polygon OK
+Pinehurst Lake (39.2 km², tier 2): CGNDB point inside polygon OK
+Garson Lake (38.4 km², tier 3): CGNDB point inside polygon OK
+Moose Lake (36.7 km², tier 2): CGNDB point inside polygon OK
+Travers Reservoir (22.5 km², tier 2): CGNDB point inside polygon OK
+Lake Minnewanka (22.1 km², tier 1): CGNDB point 0.0 km from shore OK
+Maligne Lake (20.5 km², tier 1): CGNDB point inside polygon OK
+Spray Lakes Reservoir (18.7 km², tier 2): CGNDB point inside polygon OK
+Gleniffer Lake (15.6 km², tier 2): CGNDB point inside polygon OK
+Baptiste Lake (9.4 km², tier 2): CGNDB point inside polygon OK
+Island Lake (7.7 km², tier 2): CGNDB point inside polygon OK
+Upper Waterton Lake (5.7 km², tier 2): CGNDB point inside polygon OK
+Pine Lake (4 km², tier 2): CGNDB point inside polygon OK
+Glenmore Reservoir (3.5 km², tier 1): CGNDB point 0.0 km from shore OK
+Chestermere Lake (2.7 km², tier 1): CGNDB point inside polygon OK
+Lake Louise (0.8 km², tier 1): CGNDB point inside polygon OK
+Moraine Lake (0.4 km², tier 1): CGNDB point inside polygon OK
+lakes matching CGNDB: 59/59
+
+## 4. Zones (StatCan 2021 economic regions, grouped)
+Southern Alberta: Lethbridge–Medicine Hat | places 87, highways 16, lakes 3
+Calgary area: Calgary | places 38, highways 16, lakes 2
+Central Alberta: Camrose–Drumheller + Red Deer | places 216, highways 39, lakes 8
+Edmonton area: Edmonton | places 88, highways 17, lakes 3
+Rockies & foothills: Banff–Jasper–Rocky Mountain House | places 34, highways 15, lakes 8
+Northern Alberta: Athabasca–Grande Prairie–Peace River + Wood Buffalo–Cold Lake | places 227, highways 30, lakes 36
+zone of Calmar: edmonton · Pipestone: edmonton · Canmore: rockies · Lethbridge: southern · Red Deer: central · Grande Prairie: northern

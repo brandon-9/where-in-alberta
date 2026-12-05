@@ -13,8 +13,7 @@ report [`scripts/spot-check.txt`](scripts/spot-check.txt).
 | `places.json` | Municipal status (city/town/village/summer village) and 2025 population | **Alberta Municipal Affairs Population List 2025**: <https://open.alberta.ca/opendata/8dae0ffd-dbb7-46f7-89eb-efa64b2ce385> | [Open Government Licence – Alberta](https://open.alberta.ca/licence) |
 | `highways.json` | Highway lines (route relations, network `CA:AB:*` + Trans-Canada 1 and 16) | **OpenStreetMap** via the Overpass API | © OpenStreetMap contributors, [ODbL 1.0](https://opendatacommons.org/licenses/odbl/) |
 | `lakes.json` | Lake and reservoir polygons (`natural=water`) | **OpenStreetMap** via the Overpass API | © OpenStreetMap contributors, ODbL 1.0 |
-| `outline.json` | Provincial outline | **Natural Earth** 10m admin-1 states/provinces | Public domain |
-| `zones.json` | Practice regions | **Alberta Census Boundaries – Current** (Statistics Canada 2021 Census economic regions, republished by GeoDiscover Alberta): <https://open.alberta.ca/opendata/1e35d18f-cfa1-4bfe-b3ef-6ac8e18960e1> | Open Government Licence – Alberta |
+| `outline.json`, `zones.json` | Provincial outline (union of all economic regions) and practice regions | **Alberta Census Boundaries – Current** (Statistics Canada 2021 Census economic regions, republished by GeoDiscover Alberta): <https://open.alberta.ca/opendata/1e35d18f-cfa1-4bfe-b3ef-6ac8e18960e1>, SHP package <https://extranet.gov.ab.ca/srd/geodiscover/srd_pub/boundaries/census/Alberta_Census_Boundaries_SHP.zip> | Open Government Licence – Alberta |
 | (check only) | Independent coordinates for the spot-check | **GeoNames** `CA.zip` | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 
 **ODbL note:** `highways.json` and `lakes.json` are derived databases of OpenStreetMap data
@@ -25,8 +24,11 @@ line on the start screen carries the required attribution.
 
 - **Cities, towns, villages, summer villages**: the 2025 Municipal Affairs list is the authority for
   *which* municipalities exist and their status and population. Each is matched by name to its CGNDB
-  point. CGNDB still lists a few former villages that are no longer on the 2025 list; they are
-  excluded and listed under `placeProblems` in the build report.
+  point. Population is the 2025 Municipal Affairs figure.
+  - Six CGNDB "Village" entries are not on the 2025 list because they have dissolved: Ferintosh,
+    Galahad, Halkirk, Hythe, Sangudo and Strome. They are kept and labelled **former village**.
+  - The Summer Village of Birch Cove has no CGNDB point, so it is left out (50 of 51 summer villages
+    appear in-game; see `placeProblems` in the build report).
 - **Hamlets**: CGNDB features with generic term "Hamlet".
 - **Métis settlements**: CGNDB "Metis Settlement" points, with Municipal Affairs population.
 - **Specialized municipalities**: only those with a single townsite people would look for: Jasper
@@ -48,7 +50,7 @@ line on the start screen carries the required attribution.
   2025 Municipal Affairs list as the Town of Calmar.
 - **Pipestone**: CGNDB `IABLJ` is an official **Hamlet** named Pipestone at 53.0536 N, 113.7947 W
   (18-47-26-W4). That is in the County of Wetaskiwin, about 23 km south of Calmar, and it is the
-  "Pipestone" used in the game.
+  "Pipestone" used in the game. GeoNames gives the same coordinates (0.00 km difference).
   - CGNDB also has a **Pipestone Creek** *Locality* near Wembley/Grande Prairie (55.063 N,
     119.104 W), plus several creeks, a river, a pass and a mountain named Pipestone in Banff
     National Park.
@@ -89,12 +91,25 @@ line on the start screen carries the required attribution.
   - 700/800 highways run north–south, with numbers increasing eastward.
   - 900 highways are newer or planned extensions and realignments.
 - **Checked against the data** (`numberingCheck` in `scripts/data-report.json`, computed from the
-  bounding box of every 500–986 relation in OSM): NUMBERING_CHECK_PLACEHOLDER
+  bounding box of every 500–986 relation in OSM):
+  - **500/600 series (153 routes)**: 145 are east–west, 6 diagonal and 2 north–south (all short,
+    ≤ 34 km). The Spearman rank correlation between number and latitude is **1.00**. 500s lie at
+    49.1–52.4°N and 600s at 52.3–58.2°N, so the split is at about Red Deer's latitude (52.3°N).
+  - **700/800 series (144 routes)**: 131 are north–south, 11 diagonal and 2 east–west. The
+    correlation between number and longitude is **0.997**. 700s lie west of about 113.6°W and 800s
+    east of about 113.8°W, so the split is roughly the Calgary–Red Deer–Edmonton line.
+  - The explanations quote these split lines.
+  - Exceptions (diagonal or short routes) are listed under `numberingExceptions` in the report.
 - **No odd/even rule.** Neither source gives one for Alberta, and the data shows none for the core
-  numbers: Highways 1 and 3 are odd and run east–west, and Highway 2 is even and runs north–south.
+  numbers: odd core routes split 17 east–west and 10 north–south, even ones 17 and 13. Highways 1 and
+  3 are odd and run east–west, and Highway 2 is even and runs north–south.
   The explanation says so plainly rather than inventing a rule.
-- Each explanation's last line is computed from the data: the highway's main axis (bounding-box
-  aspect), the nearest town to each end, and its length in Alberta.
+- Each explanation's last line is computed from the data:
+  - the highway's main axis, from its bounding-box aspect;
+  - each end, named as the town at it, "near" a town, a distance and direction from a town, or the
+    provincial border it reaches;
+  - its length in Alberta, with twinned carriageways counted once. Hwy 1 comes out at 532 km, Hwy 2
+    at 1,257 km and Hwy 16 at 645 km.
 
 ## Lakes
 
@@ -106,8 +121,15 @@ line on the start screen carries the required attribution.
 - Multipolygon rings are assembled from OSM members, islands are kept as holes, and the result is
   clipped to Alberta. Lake Athabasca and Cold Lake extend into Saskatchewan; only the Alberta part
   is drawn.
-- Each lake name is cross-checked against CGNDB lake and reservoir names. The check script tests
-  that the CGNDB point lies inside or next to the polygon.
+- Each lake name is cross-checked against CGNDB lake and reservoir names.
+  - Where OSM's spelling differs, the official CGNDB name is shown: OSM "Lac La Biche" is shown as
+    "Lac la Biche", and OSM "Lac Cardinal" as "Cardinal Lake".
+  - The check script confirms that the CGNDB point for every bundled lake (59 of 59) lies inside or
+    on the edge of its polygon.
+- Lakes are ranked by their **Alberta** area. Lake Athabasca, Cold Lake, Garson Lake, Charles Lake
+  and Upper Waterton Lake cross the provincial border.
+- Difficulty: the Easy pool is a short list of well-known lakes (`FAMOUS_LAKES`). Medium adds the
+  rest of the 25 largest and the well-known smaller ones. Hard is everything else.
 
 ## Zones (practice regions)
 
@@ -124,6 +146,9 @@ line on the start screen carries the required attribution.
 
   StatCan's own download server refused automated requests (HTTP 403), so the boundaries come from
   the Government of Alberta's republished 2021 census boundary package.
+- Note that StatCan puts Census Division 13 (Whitecourt, Barrhead, Westlock, Athabasca, Lac Ste.
+  Anne County) in the Athabasca–Grande Prairie–Peace River region, so places like Lac Ste. Anne
+  count as "Northern", not "Edmonton area".
 - **Membership**:
   - A place belongs to the zone containing its point.
   - A highway belongs to every zone its line passes through.

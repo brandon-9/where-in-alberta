@@ -259,7 +259,8 @@ export class MapView {
     const bb: [number, number, number, number] = [Math.min(b[0], r.guess[0]), Math.min(b[1], r.guess[1]), Math.max(b[2], r.guess[0]), Math.max(b[3], r.guess[1])];
     // keep some province context in view: at least ~2.4° of longitude × 1.4° of latitude
     const cx = (bb[0] + bb[2]) / 2, cy = (bb[1] + bb[3]) / 2;
-    const hw = Math.max((bb[2] - bb[0]) / 2 + 0.15, 1.2), hh = Math.max((bb[3] - bb[1]) / 2 + 0.1, 0.7);
+    const minW = q.kind === 'lakes' ? 0.75 : 1.2, minH = q.kind === 'lakes' ? 0.45 : 0.7;
+    const hw = Math.max((bb[2] - bb[0]) / 2 + 0.15, minW), hh = Math.max((bb[3] - bb[1]) / 2 + 0.1, minH);
     this.fitBounds([cx - hw, cy - hh, cx + hw, cy + hh], { maxK: 6 });
     await wait(650);
 
@@ -267,8 +268,9 @@ export class MapView {
       const el = this.addPath(this.revealGroup, g, 'hw-reveal');
       const casing = this.addPath(this.revealGroup, g, 'hw-casing');
       this.revealGroup.insertBefore(casing, el);
-      el.setAttribute('pathLength', '1');
-      casing.setAttribute('pathLength', '1');
+      // dash-draw animation needs user-space strokes (non-scaling strokes break pathLength dashes);
+      // stroke widths are divided by the zoom factor in CSS instead
+      for (const p of [el, casing]) { p.setAttribute('pathLength', '1'); p.removeAttribute('vector-effect'); }
       await wait(1100);
       this.addMarker(r.nearest, `<div class="answer-shield pop">${shieldSVG(q.item)}</div>`, 'answer');
     } else if (q.kind === 'lakes') {

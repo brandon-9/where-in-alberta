@@ -26,8 +26,8 @@ export interface Highway {
   axis: 'ew' | 'ns' | 'diag';
   lenKm: number;
   bbox: [number, number, number, number];
-  from: { name: string; km: number };
-  to: { name: string; km: number };
+  from: { name: string; km: number; label: string };
+  to: { name: string; km: number; label: string };
   dir: string;
   band?: { kind: 'lat' | 'lon'; name: string };
   zones?: string[];
@@ -38,6 +38,8 @@ export interface Lake {
   id: string;
   name: string;
   areaKm2: number;
+  shared?: boolean;
+  osmName?: string;
   osm: string;
   cgndb: string | null;
   tier: number;

@@ -10,6 +10,8 @@ import { LEVELS, ROUND_LENGTH, findQuestion, itemById, lakes, highways, places, 
 import { explainHighway, seriesLabel } from './highwayInfo';
 import { loadProgress, saveProgress, resetProgress, storageAvailable, type Progress } from './storage';
 import { fixWinding } from './geo';
+import { geoPath, geoTransverseMercator } from 'd3-geo';
+import type { Geometry } from 'geojson';
 import { blip, buzz, countUp, esc, fmtKm, h, shieldSVG } from './ui';
 
 // ---------------------------------------------------------------- state
@@ -33,6 +35,24 @@ const outlineFC: FeatureCollection = rawOutline.type === 'FeatureCollection' ? r
   : { type: 'FeatureCollection', features: rawOutline.geometries.map((geometry) => ({ type: 'Feature', properties: {}, geometry })) };
 outlineFC.features.forEach((f) => fixWinding(f.geometry));
 const map = new MapView(mapHost, outlineFC);
+
+// tiny locator map for the reveal card: where in Alberta is this?
+const miniProj = geoTransverseMercator().rotate([115, 0]).fitSize([46, 72], outlineFC);
+const miniPath = geoPath(miniProj);
+const miniOutline = miniPath(outlineFC) || '';
+function miniMap(q: Question): string {
+  let mark = '';
+  if (q.kind === 'places') {
+    const [x, y] = miniProj([q.item.lon, q.item.lat])!;
+    mark = `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.6" fill="var(--canola)" stroke="var(--ink)" stroke-width="1.6"/>`;
+  } else if (q.kind === 'highways') {
+    mark = `<path d="${miniPath(q.item.geometry as Geometry)}" fill="none" stroke="var(--road)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`;
+  } else {
+    mark = `<path d="${miniPath(q.item.geometry as Geometry)}" fill="var(--lake)" stroke="var(--lake-dark)" stroke-width="1"/>`;
+  }
+  return `<svg class="mini" viewBox="-3 -3 52 78" width="52" height="78" aria-hidden="true"><path d="${miniOutline}" fill="var(--paper-2)" stroke="var(--ink)" stroke-width="1.5"/>${mark}</svg>`;
+}
+const kindIcon = (q: Question) => (q.kind === 'highways' ? '🛣️' : q.kind === 'lakes' ? '🌊' : '📍');
 const desktop = () => window.matchMedia('(min-width: 900px)').matches;
 
 function syncInsets() {
@@ -194,7 +214,7 @@ function renderMenu(el: HTMLElement) {
       <button class="linkish sound">${s.sound ? '🔊 Sound on' : '🔈 Sound off'}</button>
       ${progress.games ? '<button class="linkish reset">Reset progress</button>' : ''}
       ${storageAvailable() ? '' : '<span class="warn">Progress won’t be saved (storage unavailable)</span>'}
-      <p>Data: CGNDB/NRCan, Alberta Municipal Affairs &amp; GeoDiscover Alberta (OGL) · © OpenStreetMap contributors (ODbL) · Natural Earth</p>
+      <p>Data: CGNDB/NRCan · Alberta Municipal Affairs · StatCan boundaries via GeoDiscover Alberta (OGL) · © OpenStreetMap contributors (ODbL)</p>
     </footer>`;
 
   el.querySelectorAll<HTMLButtonElement>('[data-mode]').forEach((b) => b.addEventListener('click', () => {
@@ -214,6 +234,10 @@ function renderMenu(el: HTMLElement) {
     n.textContent = `· ${c.places} places, ${c.highways} highways, ${c.lakes} lakes`;
   };
   zoneNote();
+  requestAnimationFrame(() => {
+    const on = el.querySelector<HTMLElement>('.zchip.on'), row = el.querySelector<HTMLElement>('.zone-row');
+    if (on && row && s.zone !== 'all') row.scrollLeft = on.offsetLeft - row.clientWidth / 2 + on.offsetWidth / 2;
+  });
   el.querySelectorAll<HTMLButtonElement>('[data-zone]').forEach((b) => b.addEventListener('click', () => {
     s.zone = b.dataset.zone!; saveProgress(progress); blip('tap', s.sound);
     el.querySelectorAll<HTMLElement>('.zchip').forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-checked', String(x === b)); });
@@ -326,7 +350,7 @@ function placeFacts(q: Question): string {
   }
   if (q.kind === 'lakes') {
     const l = q.item;
-    return `<span class="tag">lake</span><span>${l.areaKm2 >= 10 ? Math.round(l.areaKm2) : l.areaKm2} km²${l.name === 'Lake Athabasca' || l.name === 'Cold Lake' ? ' (shared with Sask.)' : ''}</span><span>near ${esc(l.near.name)}</span>`;
+    return `<span class="tag">lake</span><span>${l.areaKm2 >= 10 ? Math.round(l.areaKm2) : l.areaKm2} km²${l.shared ? ' in AB (crosses the border)' : ''}</span><span>near ${esc(l.near.name)}</span>`;
   }
   return `<span class="tag">${esc(seriesLabel(q.item))}</span><span>${q.item.lenKm} km in AB</span>`;
 }
@@ -351,6 +375,7 @@ function renderReveal(el: HTMLElement, r: Result, v: { title: string; tone: stri
     <div class="numbers">
       <div class="num km"><b class="km-v">0</b><span>km off</span></div>
       <div class="num pts"><b>+<span class="pts-v">0</span></b><span>points</span></div>
+      ${miniMap(q)}
     </div>
     <div class="facts">${placeFacts(q)}</div>
     ${explain}
@@ -391,7 +416,7 @@ function summary() {
       <h2 class="big"><span class="total">0</span><small> / ${max.toLocaleString('en-CA')}</small></h2>
       <p class="grade">${grade} · ${hits}/${round.length} within range</p>
       <ol class="recap">${results.map((r) => `
-        <li class="${r.hit ? 'hit' : 'miss'}"><span class="rn">${r.q.kind === 'highways' ? `Hwy ${esc(r.q.item.ref)}` : esc(r.q.item.name)}</span><span class="rk">${fmtKm(r.km)} km</span><span class="rp">+${r.score}</span></li>`).join('')}
+        <li class="${r.hit ? 'hit' : 'miss'}"><span class="rn"><i class="rk-i">${kindIcon(r.q)}</i>${r.q.kind === 'highways' ? `Hwy ${esc(r.q.item.ref)}` : esc(r.q.item.name)}</span><span class="rk">${fmtKm(r.km)} km</span><span class="rp">+${r.score}</span></li>`).join('')}
       </ol>
       <div class="sum-actions"><button class="cta again">Play again <span class="arrow">↻</span></button><button class="ghost menu-b">Menu</button></div>`;
     setTimeout(() => countUp(el.querySelector('.total')!, total, 1200), 200);

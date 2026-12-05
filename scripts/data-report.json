@@ -1,0 +1,149 @@
+{
+  "built": "2026-12-05T19:47:20.673Z",
+  "counts": {
+    "places": 690,
+    "highways": 81,
+    "lakes": 59
+  },
+  "numberingCheck": {
+    "ew500_600": {
+      "n": 153,
+      "spearman_num_vs_lat": 1,
+      "axis": {
+        "diag": 6,
+        "ew": 145,
+        "ns": 2
+      }
+    },
+    "ns700_800": {
+      "n": 144,
+      "spearman_num_vs_lon": 0.997,
+      "axis": {
+        "diag": 11,
+        "ns": 131,
+        "ew": 2
+      }
+    },
+    "core_parity": {
+      "odd": {
+        "ew": 17,
+        "ns": 10,
+        "diag": 4
+      },
+      "even": {
+        "ew": 17,
+        "ns": 13,
+        "diag": 2
+      }
+    },
+    "core_spearman_num_vs_lat": 0.32,
+    "lat_range_500s": {
+      "min": 49.08,
+      "p10": 49.59,
+      "median": 50.75,
+      "p90": 52.04,
+      "max": 52.38
+    },
+    "lat_range_600s": {
+      "min": 52.34,
+      "p10": 52.73,
+      "median": 53.96,
+      "p90": 56.28,
+      "max": 58.18
+    },
+    "lon_range_700s": {
+      "min": -119.91,
+      "p10": -119.13,
+      "median": -115.02,
+      "p90": -113.92,
+      "max": -113.63
+    },
+    "lon_range_800s": {
+      "min": -113.84,
+      "p10": -113.5,
+      "median": -112.45,
+      "p90": -110.85,
+      "max": -110.25
+    }
+  },
+  "numberingExceptions": {
+    "ew500_600_not_ew": [
+      "509 (diag, span 32 km)",
+      "525 (diag, span 17 km)",
+      "514 (diag, span 9 km)",
+      "511 (ns, span 18 km)",
+      "532 (diag, span 18 km)",
+      "658 (diag, span 34 km)",
+      "657 (diag, span 19 km)",
+      "688 (ns, span 18 km)"
+    ],
+    "ns700_800_not_ns": [
+      "750 (diag, span 73 km)",
+      "748 (ew, span 30 km)",
+      "742 (diag, span 5 km)",
+      "737 (diag, span 20 km)",
+      "722 (diag, span 18 km)",
+      "717 (diag, span 13 km)",
+      "774 (diag, span 16 km)",
+      "754 (diag, span 67 km)",
+      "752 (diag, span 39 km)",
+      "785 (diag, span 34 km)",
+      "838 (diag, span 14 km)",
+      "858 (ew, span 29 km)",
+      "883 (diag, span 11 km)"
+    ],
+    "core_axes": "1:ew 2:ns 3:ew 4:diag 5:diag 6:ns 7:ew 8:ew 9:ew 10:diag 11:ew 12:ew 13:ew 14:ew 15:ew 16:ew 17:ns 18:ew 19:ew 20:ns 21:ns 22:ns 23:ns 24:ns 25:ns 26:ew 27:ew 28:ew 29:ew 31:ns 32:ns 33:ns 35:ns 36:ns 37:ew 38:ew 39:diag 40:ns 41:ns 42:ew 43:ew 44:ns 45:ew 47:ns 49:ew 50:ew 52:ew 53:diag 54:ew 55:ew 56:ns 58:ew 59:ew 60:ns 61:ew 62:ns 63:ns 64:ew 66:ew 68:ew 72:ew 88:ns 93:diag"
+  },
+  "zoneCounts": {
+    "southern": {
+      "places": 87,
+      "highways": 16,
+      "lakes": 3
+    },
+    "calgary": {
+      "places": 38,
+      "highways": 16,
+      "lakes": 2
+    },
+    "central": {
+      "places": 216,
+      "highways": 39,
+      "lakes": 8
+    },
+    "edmonton": {
+      "places": 88,
+      "highways": 17,
+      "lakes": 3
+    },
+    "rockies": {
+      "places": 34,
+      "highways": 15,
+      "lakes": 8
+    },
+    "northern": {
+      "places": 227,
+      "highways": 30,
+      "lakes": 36
+    }
+  },
+  "placeProblems": [
+    "Summer Village \"Summer Village of Birch Cove\": 0 CGNDB matches",
+    "CGNDB Village \"Ferintosh\" is not on the 2025 Municipal Affairs list (dissolved) — kept as \"former village\"",
+    "CGNDB Village \"Galahad\" is not on the 2025 Municipal Affairs list (dissolved) — kept as \"former village\"",
+    "CGNDB Village \"Halkirk\" is not on the 2025 Municipal Affairs list (dissolved) — kept as \"former village\"",
+    "CGNDB Village \"Hythe\" is not on the 2025 Municipal Affairs list (dissolved) — kept as \"former village\"",
+    "CGNDB Village \"Sangudo\" is not on the 2025 Municipal Affairs list (dissolved) — kept as \"former village\"",
+    "CGNDB Village \"Strome\" is not on the 2025 Municipal Affairs list (dissolved) — kept as \"former village\""
+  ],
+  "lakeNotes": [
+    "lake \"Lac La Biche\" (relation/2233816) → official CGNDB name \"Lac la Biche\" (IAJAE)",
+    "lake \"Wabamun Lake\" (relation/1396733): no CGNDB lake point with a matching name inside the polygon",
+    "lake \"Charles Lake\" (relation/12455118): no CGNDB lake point with a matching name inside the polygon",
+    "lake \"Lac Cardinal\" (relation/63079) → official CGNDB name \"Cardinal Lake\" (IAKMG)",
+    "lake \"Sounding Lake\" (way/1320178325): no CGNDB lake point with a matching name inside the polygon",
+    "lake \"Leland Lakes\" (relation/15994947): no CGNDB lake point with a matching name inside the polygon",
+    "lake \"Crawling Valley Reservoir\" (way/4928185): no CGNDB lake point with a matching name inside the polygon",
+    "lake \"Lake Minnewanka\" (relation/2048785): no CGNDB lake point with a matching name inside the polygon",
+    "lake \"Glenmore Reservoir\" (relation/10609633): no CGNDB lake point with a matching name inside the polygon"
+  ]
+}
