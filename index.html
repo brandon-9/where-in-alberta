@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en-CA">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#16404d" />
+    <meta name="description" content="Drop a pin: learn where Alberta's towns, hamlets, highways and lakes are." />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <title>Pin Alberta: where in Alberta?</title>
+  </head>
+  <body>
+    <div id="app" data-state="menu">
+      <div id="map" class="map"></div>
+      <header id="hud" class="hud"></header>
+      <div id="zoom-ctl" class="zoom-ctl" aria-label="Map zoom">
+        <button data-z="in" aria-label="Zoom in">+</button>
+        <button data-z="out" aria-label="Zoom out">−</button>
+        <button data-z="reset" aria-label="Reset view">⤢</button>
+      </div>
+      <section id="sheet" class="sheet" aria-live="polite"></section>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,678 @@
+#!/usr/bin/env node
+// Builds the game's bundled geodata (src/data/*.json) from authoritative open sources.
+//
+//   npm run build:data            # uses cached downloads in data-raw/ when present
+//   npm run build:data -- --fresh # re-download everything
+//
+// Sources (see DATA_SOURCES.md for licences):
+//   - Places:   Canadian Geographical Names Database (CGNDB), Alberta CSV  (NRCan, OGL-Canada)
+//   - Status/population: Alberta Municipal Affairs Population List 2025  (OGL-Alberta)
+//   - Highways & lakes: OpenStreetMap via the Overpass API  (ODbL)
+//   - Outline:  Natural Earth 10m admin-1 states/provinces  (public domain)
+//
+// Every coordinate in the output comes from one of these files; nothing is typed by hand.
+// Downloads go through `curl` so that system proxy settings are honoured.
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import mapshaper from 'mapshaper';
+import ExcelJS from 'exceljs';
+
+const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const RAW = path.join(ROOT, 'data-raw');
+const OUT = path.join(ROOT, 'src', 'data');
+const FRESH = process.argv.includes('--fresh');
+fs.mkdirSync(RAW, { recursive: true });
+fs.mkdirSync(OUT, { recursive: true });
+
+const UA = 'pin-alberta-databuild/1.0 (static educational game; data build script)';
+
+const SRC = {
+  cgndb: 'https://ftp.cartes.canada.ca/pub/nrcan_rncan/vector/geobase_cgn_toponyme/prov_csv_eng/cgn_ab_csv_eng.zip',
+  mapl: 'https://open.alberta.ca/dataset/8dae0ffd-dbb7-46f7-89eb-efa64b2ce385/resource/387c1c81-cfcb-4616-be4e-dc829c7fd6fb/download/2025-mapl-worksheets-for-internet-posting.xlsx',
+  naturalEarth: 'https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_10m_admin_1_states_provinces.geojson',
+  // Alberta Census Boundaries – Current (2021 Census; Statistics Canada boundaries republished by GeoDiscover Alberta, OGL-Alberta)
+  censusBoundaries: 'https://extranet.gov.ab.ca/srd/geodiscover/srd_pub/boundaries/census/Alberta_Census_Boundaries_SHP.zip',
+};
+
+// Practice zones = groups of Statistics Canada 2021 economic regions (ERUID → zone)
+const ZONES = [
+  { id: 'southern', name: 'Southern Alberta', short: 'Southern', ers: ['4810'] },          // Lethbridge–Medicine Hat
+  { id: 'calgary', name: 'Calgary area', short: 'Calgary area', ers: ['4830'] },          // Calgary
+  { id: 'central', name: 'Central Alberta', short: 'Central', ers: ['4850', '4820'] },    // Red Deer; Camrose–Drumheller
+  { id: 'edmonton', name: 'Edmonton area', short: 'Edmonton area', ers: ['4860'] },       // Edmonton
+  { id: 'rockies', name: 'Rockies & foothills', short: 'Rockies', ers: ['4840'] },        // Banff–Jasper–Rocky Mountain House
+  { id: 'northern', name: 'Northern Alberta', short: 'Northern', ers: ['4870', '4880'] }, // Athabasca–Grande Prairie–Peace River; Wood Buffalo–Cold Lake
+];
+const OVERPASS = [
+  'https://overpass-api.de/api/interpreter',
+  'https://overpass.private.coffee/api/interpreter',
+  'https://overpass.kumi.systems/api/interpreter',
+];
+
+// ---------------------------------------------------------------- helpers
+const log = (...a) => console.log('[data]', ...a);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function download(url, file) {
+  const dest = path.join(RAW, file);
+  if (!FRESH && fs.existsSync(dest) && fs.statSync(dest).size > 0) return dest;
+  log('download', url);
+  execFileSync('curl', ['-sS', '-L', '--fail', '-A', UA, '-o', dest, url], { stdio: 'inherit' });
+  return dest;
+}
+
+async function overpass(query, file) {
+  const dest = path.join(RAW, file);
+  if (!FRESH && fs.existsSync(dest)) {
+    try { return JSON.parse(fs.readFileSync(dest, 'utf8')); } catch { /* re-fetch */ }
+  }
+  // The main instance is often "at capacity": retry it with backoff; try mirrors only now and then.
+  let wait = 15_000;
+  for (let attempt = 0; attempt < 24; attempt++) {
+    const endpoint = attempt % 4 === 3 ? OVERPASS[1 + ((attempt >> 2) % (OVERPASS.length - 1))] : OVERPASS[0];
+    log(`overpass (${file}) attempt ${attempt + 1} → ${endpoint}`);
+    try {
+      execFileSync('curl', ['-sS', '-m', '600', '-A', UA, '-o', dest + '.tmp',
+        '--data-urlencode', `data=${query}`, endpoint], { stdio: 'inherit' });
+      const text = fs.readFileSync(dest + '.tmp', 'utf8');
+      const json = JSON.parse(text); // throws on HTML error pages
+      if (json.remark && /error|timed out/i.test(json.remark)) throw new Error(json.remark);
+      fs.renameSync(dest + '.tmp', dest);
+      return json;
+    } catch (e) {
+      log('  failed:', String(e.message || e).slice(0, 120));
+      await sleep(wait);
+      wait = Math.min(wait * 1.5, 90_000);
+    }
+  }
+  throw new Error(`Overpass query ${file} failed after retries`);
+}
+
+function parseCSV(text) {
+  const rows = [];
+  let row = [], field = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) {
+      if (c === '"') { if (text[i + 1] === '"') { field += '"'; i++; } else q = false; }
+      else field += c;
+    } else if (c === '"') q = true;
+    else if (c === ',') { row.push(field); field = ''; }
+    else if (c === '\n') { row.push(field.replace(/\r$/, '')); rows.push(row); row = []; field = ''; }
+    else field += c;
+  }
+  if (field || row.length) { row.push(field); rows.push(row); }
+  const head = rows.shift().map((h) => h.replace(/^﻿/, ''));
+  return rows.filter((r) => r.length === head.length).map((r) => Object.fromEntries(head.map((h, i) => [h, r[i]])));
+}
+
+const round = (n, d = 4) => Math.round(n * 10 ** d) / 10 ** d;
+const R = 6371.0088;
+function haversine([lon1, lat1], [lon2, lat2]) {
+  const t = Math.PI / 180;
+  const a = Math.sin(((lat2 - lat1) * t) / 2) ** 2 +
+    Math.cos(lat1 * t) * Math.cos(lat2 * t) * Math.sin(((lon2 - lon1) * t) / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(a));
+}
+
+async function ms(commands, inputs) {
+  return mapshaper.applyCommands(commands, inputs);
+}
+
+// ---------------------------------------------------------------- outline
+async function buildOutline() {
+  const file = download(SRC.naturalEarth, 'ne_10m_admin_1_states_provinces.geojson');
+  const ne = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const ab = ne.features.find((f) => f.properties.iso_3166_2 === 'CA-AB');
+  if (!ab) throw new Error('Alberta not found in Natural Earth');
+  const fc = { type: 'FeatureCollection', features: [{ type: 'Feature', properties: { name: 'Alberta' }, geometry: ab.geometry }] };
+  const out = await ms('-i ab.json -simplify 20% keep-shapes -o outline.json format=geojson precision=0.0001', { 'ab.json': fc });
+  const outline = JSON.parse(out['outline.json']);
+  return outline;
+}
+
+// ---------------------------------------------------------------- places
+const MAPL_TYPES = { City: 'city', Town: 'town', Village: 'village', 'Summer Village': 'summer village' };
+const PREFIX = /^(City|Town|Village|Summer Village) of /;
+
+async function buildPlaces() {
+  const zip = download(SRC.cgndb, 'cgn_ab_csv_eng.zip');
+  const csvDir = path.join(RAW, 'cgn');
+  fs.mkdirSync(csvDir, { recursive: true });
+  execFileSync('unzip', ['-o', '-q', zip, '-d', csvDir]);
+  const csvFile = fs.readdirSync(csvDir).find((f) => f.endsWith('.csv'));
+  const cgn = parseCSV(fs.readFileSync(path.join(csvDir, csvFile), 'utf8'));
+  log('CGNDB rows', cgn.length);
+
+  const xlsx = download(SRC.mapl, 'mapl-2025.xlsx');
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.readFile(xlsx);
+  const ws = wb.getWorksheet('Data');
+  const mapl = [];
+  ws.eachRow((r, i) => {
+    if (i < 2) return;
+    const v = r.values;
+    mapl.push({ code: v[1], type: v[2], legal: v[3], pop: typeof v[5] === 'number' ? v[5] : null });
+  });
+
+  const byName = new Map();
+  for (const r of cgn) {
+    const k = r['Geographical Name'];
+    if (!byName.has(k)) byName.set(k, []);
+    byName.get(k).push(r);
+  }
+  const pick = (name, generic) => (byName.get(name) || []).filter((r) => r['Generic Category'] === 'Populated Place' && (!generic || generic.includes(r['Generic Term'])));
+
+  const places = [];
+  const problems = [];
+  const used = new Set();
+  const add = (r, type, extra = {}) => {
+    used.add(r['CGNDB ID']);
+    places.push({
+      id: 'p-' + r['CGNDB ID'],
+      name: r['Geographical Name'],
+      type,
+      lat: round(+r.Latitude, 4),
+      lon: round(+r.Longitude, 4),
+      rel: +r['Relevance at Scale'] || 0,
+      cgndb: r['CGNDB ID'],
+      lsd: r.Location || undefined,
+      ...extra,
+    });
+  };
+
+  // 1. Incorporated urban municipalities: status + population from Municipal Affairs, point from CGNDB
+  for (const m of mapl) {
+    const type = MAPL_TYPES[m.type];
+    if (!type) continue;
+    const name = m.legal.replace(PREFIX, '').trim();
+    const generic = { city: ['City'], town: ['Town'], village: ['Village'], 'summer village': ['Summer Village'] }[type];
+    let hits = pick(name, generic);
+    if (!hits.length) hits = pick(name); // status changed recently or generic differs
+    if (hits.length !== 1) { problems.push(`${m.type} "${m.legal}": ${hits.length} CGNDB matches`); if (!hits.length) continue; }
+    add(hits[0], type, { pop: m.pop, legal: m.legal });
+  }
+
+  // 2. Specialized municipality townsites and urban service areas
+  const special = [
+    // [CGNDB name, generic term, game type]
+    ['Jasper', ['Locality'], 'specialized municipality'],          // Municipality of Jasper townsite
+    ['Municipality of Crowsnest Pass', ['Specialized Municipality'], 'specialized municipality'],
+    ['Fort McMurray', ['Hamlet'], 'urban service area'],            // Regional Municipality of Wood Buffalo
+    ['Sherwood Park', ['Urban Community'], 'urban service area'],   // Strathcona County
+  ];
+  for (const [name, generic, type] of special) {
+    const hits = pick(name, generic);
+    if (hits.length !== 1) { problems.push(`special "${name}": ${hits.length} matches`); continue; }
+    const extra = {};
+    if (name === 'Jasper') { extra.pop = mapl.find((m) => m.legal === 'Municipality of Jasper')?.pop ?? null; extra.legal = 'Municipality of Jasper'; }
+    if (name === 'Municipality of Crowsnest Pass') { extra.pop = mapl.find((m) => m.legal === name)?.pop ?? null; extra.legal = name; }
+    add(hits[0], type, extra);
+    if (name === 'Municipality of Crowsnest Pass') places[places.length - 1].name = 'Crowsnest Pass';
+  }
+
+  // 3. Metis Settlements (CGNDB points; population from Municipal Affairs)
+  for (const r of cgn.filter((r) => r['Generic Term'] === 'Metis Settlement')) {
+    const m = mapl.find((x) => x.legal === r['Geographical Name']);
+    add(r, 'Metis settlement', { pop: m?.pop ?? null });
+    places[places.length - 1].name = r['Geographical Name'].replace(/ Metis Settlement$/, '');
+  }
+
+  // 4. Hamlets (CGNDB generic "Hamlet")
+  for (const r of cgn.filter((r) => r['Generic Term'] === 'Hamlet')) {
+    if (used.has(r['CGNDB ID'])) continue;
+    add(r, 'hamlet');
+  }
+
+  // 5. Villages listed in CGNDB but no longer on the Municipal Affairs list (dissolved) — report, don't use
+  const maplNames = new Set(mapl.map((m) => m.legal.replace(PREFIX, '').trim()));
+  const dissolved = cgn.filter((r) => ['Village', 'Town', 'City', 'Summer Village'].includes(r['Generic Term']) && !used.has(r['CGNDB ID']) && !maplNames.has(r['Geographical Name']));
+  for (const r of dissolved) problems.push(`CGNDB ${r['Generic Term']} "${r['Geographical Name']}" is not on the 2025 Municipal Affairs list (likely dissolved) — excluded`);
+
+  // tiers: 1 = big & famous … 4 = deep cuts
+  for (const p of places) {
+    if (p.type === 'city' || p.type === 'urban service area') p.tier = 1;
+    else if (p.type === 'town') p.tier = (p.pop ?? 0) >= 9000 ? 1 : 2;
+    else if (p.type === 'specialized municipality') p.tier = 2;
+    else if (p.type === 'village' || p.type === 'Metis settlement') p.tier = 3;
+    else if (p.type === 'hamlet') p.tier = p.rel >= 1_000_000 ? 3 : 4;
+    else p.tier = 4; // summer villages
+  }
+
+  // disambiguate duplicate names with a "near X" hint (nearest tier-1/2 place)
+  const anchors = places.filter((p) => p.tier <= 2);
+  const counts = {};
+  for (const p of places) counts[p.name] = (counts[p.name] || 0) + 1;
+  for (const p of places) {
+    let best = null, bd = Infinity;
+    for (const a of anchors) {
+      if (a === p) continue;
+      const d = haversine([p.lon, p.lat], [a.lon, a.lat]);
+      if (d < bd) { bd = d; best = a; }
+    }
+    p.near = best ? { name: best.name, km: Math.round(bd) } : undefined;
+    if (counts[p.name] > 1) p.dup = true;
+  }
+
+  places.sort((a, b) => a.tier - b.tier || a.name.localeCompare(b.name));
+  for (const p of places) delete p.rel;
+  log('places', places.length, Object.entries(places.reduce((o, p) => ((o[p.type] = (o[p.type] || 0) + 1), o), {})));
+  return { places, problems };
+}
+
+// ---------------------------------------------------------------- highways
+const AREA = 'area["ISO3166-2"="CA-AB"]->.a;';
+
+function relRef(t) {
+  if (t.network === 'CA:AB:QEII') return '2';
+  return t.ref ? String(t.ref).trim() : null;
+}
+
+function joinWays(ways) {
+  // ways: arrays of [lon,lat]; greedily join on shared endpoints so lines are continuous
+  const segs = ways.map((w) => w.slice());
+  const out = [];
+  const key = (p) => p[0].toFixed(6) + ',' + p[1].toFixed(6);
+  while (segs.length) {
+    let cur = segs.pop();
+    let grown = true;
+    while (grown) {
+      grown = false;
+      for (let i = 0; i < segs.length; i++) {
+        const s = segs[i];
+        const a0 = key(cur[0]), a1 = key(cur[cur.length - 1]), b0 = key(s[0]), b1 = key(s[s.length - 1]);
+        if (a1 === b0) cur = cur.concat(s.slice(1));
+        else if (a1 === b1) cur = cur.concat(s.slice(0, -1).reverse());
+        else if (a0 === b1) cur = s.concat(cur.slice(1));
+        else if (a0 === b0) cur = s.slice().reverse().concat(cur.slice(1));
+        else continue;
+        segs.splice(i, 1);
+        grown = true;
+        break;
+      }
+    }
+    out.push(cur);
+  }
+  return out;
+}
+
+const BBOX = '[bbox:48.99,-120.1,60.01,-109.9]';
+
+async function fetchGeomById(rels, prefix, chunk = 25) {
+  // fetch full geometry in small batches by id: the public Overpass servers reject big queries when busy
+  const out = [];
+  const ids = rels.map((r) => r.id).sort((a, b) => a - b);
+  for (let i = 0; i < ids.length; i += chunk) {
+    const part = ids.slice(i, i + chunk);
+    const type = rels[0].type === 'way' ? 'way' : 'rel';
+    const q = `[out:json][timeout:300];${type}(id:${part.join(',')});out geom;`;
+    const data = await overpass(q, `${prefix}-${part[0]}-${part.length}.json`);
+    out.push(...data.elements);
+  }
+  return out;
+}
+
+async function buildHighways(outline) {
+  const tagQ = `[out:json][timeout:300]${BBOX};(rel["route"="road"]["network"~"^CA:AB"];rel["route"="road"]["ref"~"^(1|16)$"]["network"~"transcanada",i];);out tags bb;`;
+  const tagData = await overpass(tagQ, 'osm-highway-tags.json');
+  const rels = tagData.elements.filter((r) => {
+    const ref = relRef(r.tags || {});
+    if (!ref || !/^\d+$/.test(ref)) return false;
+    const n = +ref;
+    if (!((n >= 1 && n <= 216) || (n >= 500 && n <= 986))) return false;
+    if (/transcanada/i.test(r.tags.network || '')) {
+      // only the Alberta section of the Trans-Canada
+      const b = r.bounds; if (!b || b.maxlon < -120 || b.minlon > -110) return false;
+    }
+    return true;
+  });
+  // relation bounding boxes (cheap) for the numbering check over *all* 500–986 highways
+  const bbByRef = new Map();
+  for (const r of rels) {
+    const ref = relRef(r.tags), b = r.bounds;
+    const cur = bbByRef.get(ref) || [Infinity, Infinity, -Infinity, -Infinity];
+    bbByRef.set(ref, [Math.min(cur[0], b.minlon), Math.min(cur[1], b.minlat), Math.max(cur[2], b.maxlon), Math.max(cur[3], b.maxlat)]);
+  }
+  const span = (b) => Math.max((b[2] - b[0]) * 111.32 * Math.cos(((b[1] + b[3]) / 2) * Math.PI / 180), (b[3] - b[1]) * 110.57);
+  // geometry for: every core highway + the 500–986 highways spanning at least 70 km
+  const want = rels.filter((r) => { const ref = relRef(r.tags); return +ref <= 216 || span(bbByRef.get(ref)) >= 70; });
+  log('highway relations', rels.length, '→ fetching geometry for', want.length);
+  const data = { elements: await fetchGeomById(want, 'osm-hw-geom') };
+  const byRef = new Map();
+  const seenWay = new Map();
+  for (const rel of data.elements) {
+    if (rel.type !== 'relation') continue;
+    const ref = relRef(rel.tags || {});
+    if (!byRef.has(ref)) { byRef.set(ref, []); seenWay.set(ref, new Set()); }
+    for (const m of rel.members || []) {
+      if (m.type !== 'way' || !m.geometry) continue;
+      if (seenWay.get(ref).has(m.ref)) continue;
+      seenWay.get(ref).add(m.ref);
+      const coords = m.geometry.filter(Boolean).map((g) => [g.lon, g.lat]);
+      if (coords.length > 1) byRef.get(ref).push(coords);
+    }
+  }
+  const raw = { type: 'FeatureCollection', features: [] };
+  for (const [ref, ways] of byRef) {
+    raw.features.push({ type: 'Feature', properties: { ref }, geometry: { type: 'MultiLineString', coordinates: joinWays(ways) } });
+  }
+  log('highway refs from OSM', raw.features.length);
+
+  // clip to Alberta (Trans-Canada relations can extend past the border), simplify
+  const out = await ms(
+    '-i hw.json -i outline.json -clip target=hw outline -simplify target=hw interval=250 -filter-slivers -o target=hw hw-out.json format=geojson precision=0.0001',
+    { 'hw.json': raw, 'outline.json': outline });
+  const hw = JSON.parse(out['hw-out.json']);
+  return { feats: hw.features.filter((f) => f.geometry), bbByRef };
+}
+
+function lineLengthKm(geom) {
+  let L = 0;
+  const parts = geom.type === 'LineString' ? [geom.coordinates] : geom.coordinates;
+  for (const p of parts) for (let i = 1; i < p.length; i++) L += haversine(p[i - 1], p[i]);
+  return L;
+}
+
+// ---------------------------------------------------------------- lakes
+const MUST_LAKES = [ // well-known smaller lakes kept regardless of area rank (geometry still from OSM)
+  'Lake Louise', 'Moraine Lake', 'Lake Minnewanka', 'Sylvan Lake', 'Chestermere Lake', 'Glenmore Reservoir',
+  'Pigeon Lake', 'Gull Lake', 'Wabamun Lake', 'Lac Ste. Anne', 'Maligne Lake', 'Abraham Lake',
+  'Ghost Reservoir', 'Spray Lakes Reservoir', 'Upper Waterton Lake', 'Lake Newell', 'Cold Lake',
+  'Lac la Biche', 'Lac La Biche', 'Buffalo Lake', 'Beaverhill Lake', 'Lake McGregor', 'Travers Reservoir',
+  'Gleniffer Lake', 'Pine Lake', 'Baptiste Lake', 'Island Lake', 'Moose Lake', 'Pinehurst Lake',
+];
+
+function ringsFromMembers(members) {
+  const outer = members.filter((m) => m.type === 'way' && m.role !== 'inner' && m.geometry).map((m) => m.geometry.filter(Boolean).map((g) => [g.lon, g.lat]));
+  const inner = members.filter((m) => m.type === 'way' && m.role === 'inner' && m.geometry).map((m) => m.geometry.filter(Boolean).map((g) => [g.lon, g.lat]));
+  const close = (ls) => joinWays(ls).filter((r) => r.length >= 4 && r[0][0] === r[r.length - 1][0] && r[0][1] === r[r.length - 1][1]);
+  return { outer: close(outer), inner: close(inner) };
+}
+
+function pointInRing([x, y], ring) {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i], [xj, yj] = ring[j];
+    if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+function planarAreaKm2(ring) {
+  // rough area in km² (equirectangular at ring latitude) — only used for ranking
+  const lat0 = ring[0][1] * Math.PI / 180;
+  const kx = 111.32 * Math.cos(lat0), ky = 110.57;
+  let a = 0;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) a += (ring[j][0] * kx) * (ring[i][1] * ky) - (ring[i][0] * kx) * (ring[j][1] * ky);
+  return Math.abs(a / 2);
+}
+
+async function buildLakes(outline, cgnLakes) {
+  const tagsQ = `[out:json][timeout:600];${AREA}(way(area.a)["natural"="water"]["name"]["water"!~"river|canal|stream|riverbank"];rel(area.a)["natural"="water"]["name"]["water"!~"river|canal|stream|riverbank"];);out tags bb;`;
+  const tagData = await overpass(tagsQ, 'osm-water-tags.json');
+  const skipWater = /^(river|riverbank|canal|stream|stream_pool|ditch|drain|wastewater|basin|lagoon|fishpass|moat|pond)$/;
+  const cands = tagData.elements.filter((e) => e.bounds && !skipWater.test(e.tags.water || '') && !/river|creek|canal/i.test(e.tags.name));
+  for (const e of cands) {
+    const b = e.bounds;
+    e.bbArea = (b.maxlon - b.minlon) * 111.32 * Math.cos((b.minlat * Math.PI) / 180) * (b.maxlat - b.minlat) * 110.57;
+  }
+  cands.sort((a, b) => b.bbArea - a.bbArea);
+  const chosen = new Map();
+  for (const e of cands.slice(0, 90)) chosen.set(e.type + e.id, e);
+  for (const n of MUST_LAKES) {
+    const e = cands.find((c) => c.tags.name === n);
+    if (e) chosen.set(e.type + e.id, e);
+  }
+  const ids = [...chosen.values()];
+  const geo = { elements: [
+    ...await fetchGeomById(ids.filter((e) => e.type === 'way'), 'osm-lake-ways', 40),
+    ...await fetchGeomById(ids.filter((e) => e.type === 'relation'), 'osm-lake-rels', 6),
+  ] };
+
+  const feats = [];
+  for (const e of geo.elements) {
+    const name = e.tags?.name;
+    if (!name) continue;
+    let polys = [];
+    if (e.type === 'way') {
+      const ring = e.geometry.map((g) => [g.lon, g.lat]);
+      if (ring.length >= 4) polys = [[ring]];
+    } else {
+      const { outer, inner } = ringsFromMembers(e.members || []);
+      polys = outer.map((o) => [o]);
+      for (const h of inner) {
+        const host = polys.find((p) => pointInRing(h[0], p[0]));
+        if (host) host.push(h);
+      }
+    }
+    if (!polys.length) continue;
+    const area = polys.reduce((s, p) => s + planarAreaKm2(p[0]) - p.slice(1).reduce((t, h) => t + planarAreaKm2(h), 0), 0);
+    feats.push({ type: 'Feature', properties: { osm: `${e.type}/${e.id}`, name, area: Math.round(area * 10) / 10, water: e.tags.water || null }, geometry: { type: 'MultiPolygon', coordinates: polys } });
+  }
+  // same lake split across several OSM objects: keep the biggest per name
+  const best = new Map();
+  for (const f of feats) {
+    const k = f.properties.name;
+    if (!best.has(k) || best.get(k).properties.area < f.properties.area) best.set(k, f);
+  }
+  let lakes = [...best.values()].sort((a, b) => b.properties.area - a.properties.area);
+  const must = new Set(MUST_LAKES);
+  lakes = lakes.filter((f, i) => i < 45 || must.has(f.properties.name));
+
+  const out = await ms(
+    '-i lakes.json -i outline.json -clip target=lakes outline -simplify target=lakes 12% keep-shapes -filter-islands target=lakes min-area=0.05km2 -o target=lakes lakes-out.json format=geojson precision=0.0005',
+    { 'lakes.json': { type: 'FeatureCollection', features: lakes }, 'outline.json': outline });
+  const res = JSON.parse(out['lakes-out.json']).features.filter((f) => f.geometry);
+
+  // cross-check against CGNDB lake names
+  const notes = [];
+  for (const f of res) {
+    const n = f.properties.name;
+    const c = cgnLakes.filter((r) => r['Geographical Name'] === n);
+    f.properties.cgndb = c.length ? c[0]['CGNDB ID'] : null;
+    if (!c.length) notes.push(`lake "${n}" (${f.properties.osm}) has no exact CGNDB lake/reservoir name match`);
+  }
+  return { lakes: res, notes };
+}
+
+// ---------------------------------------------------------------- zones
+async function buildZones() {
+  const zip = download(SRC.censusBoundaries, 'ab-census-boundaries-shp.zip');
+  const dir = path.join(RAW, 'census');
+  fs.mkdirSync(dir, { recursive: true });
+  execFileSync('unzip', ['-o', '-q', zip, '-d', dir]);
+  const find = (d) => { for (const f of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, f.name); if (f.isDirectory()) { const r = find(p); if (r) return r; } else if (f.name === 'AB_ER_2021.shp') return p; } return null; };
+  const shp = find(dir);
+  if (!shp) throw new Error('AB_ER_2021.shp not found');
+  const map = Object.fromEntries(ZONES.flatMap((z) => z.ers.map((e) => [e, z.id])));
+  // full-resolution (WGS84) for membership tests, simplified for display
+  const out = await ms(`-i "${shp}" -proj wgs84 -each "zone=${JSON.stringify(map).replace(/"/g, "'")}[ERUID]" -dissolve zone -o full.json format=geojson precision=0.0001 -simplify 1.5% keep-shapes -o zones.json format=geojson precision=0.001`, {});
+  const full = JSON.parse(out['full.json']);
+  const disp = JSON.parse(out['zones.json']);
+  const ers = JSON.parse((await ms(`-i "${shp}" -proj wgs84 -simplify 1.5% keep-shapes -o ers.json format=geojson precision=0.001`, {}))['ers.json']);
+  const zones = ZONES.map((z) => {
+    const f = disp.features.find((x) => x.properties.zone === z.id);
+    const coords = (f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates).flat(2);
+    const bbox = [Math.min(...coords.map((c) => c[0])), Math.min(...coords.map((c) => c[1])), Math.max(...coords.map((c) => c[0])), Math.max(...coords.map((c) => c[1]))].map((v) => round(v, 3));
+    const erNames = ers.features.filter((e) => z.ers.includes(e.properties.ERUID)).map((e) => e.properties.ERNAME.replace(/--/g, '–'));
+    return { id: z.id, name: z.name, short: z.short, ers: z.ers, erNames, bbox, geometry: f.geometry };
+  });
+  const fullPolys = Object.fromEntries(full.features.map((f) => [f.properties.zone, f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates]));
+  const inZone = (pt) => {
+    for (const [id, polys] of Object.entries(fullPolys)) {
+      for (const poly of polys) { let inside = false; for (const ring of poly) if (pointInRing(pt, ring)) inside = !inside; if (inside) return id; }
+    }
+    return null;
+  };
+  return { zones, inZone };
+}
+
+function zonesOfLines(lines, inZone, step = 1) {
+  const set = new Set();
+  for (const l of lines) for (let i = 0; i < l.length; i += step) { const z = inZone(l[i]); if (z) set.add(z); }
+  return [...set];
+}
+
+// ---------------------------------------------------------------- highway facts (for explanations)
+function summarizeHighway(f, refPlaces) {
+  const parts = f.geometry.type === 'LineString' ? [f.geometry.coordinates] : f.geometry.coordinates;
+  const pts = parts.flat();
+  let minLon = Infinity, maxLon = -Infinity, minLat = Infinity, maxLat = -Infinity, sLat = 0, sLon = 0;
+  for (const [x, y] of pts) { minLon = Math.min(minLon, x); maxLon = Math.max(maxLon, x); minLat = Math.min(minLat, y); maxLat = Math.max(maxLat, y); sLat += y; sLon += x; }
+  const ew = (maxLon - minLon) * 111.32 * Math.cos(((minLat + maxLat) / 2) * Math.PI / 180);
+  const ns = (maxLat - minLat) * 110.57;
+  const axis = ew > ns * 1.4 ? 'ew' : ns > ew * 1.4 ? 'ns' : 'diag';
+  // endpoints along the dominant axis
+  let a, b;
+  if (axis === 'ew') { a = pts.reduce((m, p) => (p[0] < m[0] ? p : m)); b = pts.reduce((m, p) => (p[0] > m[0] ? p : m)); }
+  else { a = pts.reduce((m, p) => (p[1] < m[1] ? p : m)); b = pts.reduce((m, p) => (p[1] > m[1] ? p : m)); }
+  const nearest = (pt) => {
+    let best = null, bd = Infinity;
+    for (const p of refPlaces) { const d = haversine(pt, [p.lon, p.lat]); if (d < bd) { bd = d; best = p; } }
+    return { name: best.name, km: Math.round(bd) };
+  };
+  return {
+    axis,
+    lenKm: Math.round(lineLengthKm(f.geometry)),
+    meanLat: round(sLat / pts.length, 3),
+    meanLon: round(sLon / pts.length, 3),
+    bbox: [round(minLon, 3), round(minLat, 3), round(maxLon, 3), round(maxLat, 3)],
+    from: nearest(a),
+    to: nearest(b),
+    dir: axis === 'ew' ? 'west→east' : 'south→north',
+  };
+}
+
+function spearman(xs, ys) {
+  const rank = (v) => { const s = v.map((x, i) => [x, i]).sort((a, b) => a[0] - b[0]); const r = []; s.forEach(([, i], k) => (r[i] = k)); return r; };
+  const rx = rank(xs), ry = rank(ys), n = xs.length;
+  const d2 = rx.reduce((s, r, i) => s + (r - ry[i]) ** 2, 0);
+  return 1 - (6 * d2) / (n * (n * n - 1));
+}
+
+// ---------------------------------------------------------------- main
+const NHS_CORE = new Set(['1', '2', '3', '4', '9', '15', '16', '28', '35', '43', '49', '63', '201', '216']);
+
+async function main() {
+  const outline = await buildOutline();
+  const { places, problems } = await buildPlaces();
+
+  const cgnRows = parseCSV(fs.readFileSync(path.join(RAW, 'cgn', fs.readdirSync(path.join(RAW, 'cgn')).find((f) => f.endsWith('.csv'))), 'utf8'));
+  const cgnLakes = cgnRows.filter((r) => r['Concise Code'] === 'LAKE');
+
+  const { feats: hwFeats, bbByRef } = await buildHighways(outline);
+  const refPlaces = places.filter((p) => p.tier <= 2 || p.type === 'village');
+  const highways = [];
+  for (const f of hwFeats) {
+    const ref = f.properties.ref, n = +ref;
+    const facts = summarizeHighway(f, refPlaces);
+    const series = n <= 216 ? 'core' : String(Math.floor(n / 100) * 100);
+    let tier = NHS_CORE.has(ref) ? 1 : n <= 216 ? 2 : 3;
+    highways.push({ id: 'h-' + ref, ref, series, tier, ...facts, geometry: f.geometry });
+  }
+  // keep all core highways; for 500–986, keep the longer, more "major" ones so the pool stays learnable
+  const core = highways.filter((h) => h.series === 'core' && h.lenKm >= 15);
+  const secondary = highways.filter((h) => h.series !== 'core').sort((a, b) => b.lenKm - a.lenKm);
+  const keepSecondary = secondary.filter((h) => h.lenKm >= 120);
+  const hwOut = [...core, ...keepSecondary].sort((a, b) => +a.ref - +b.ref);
+
+  // verify the 500/600 (E–W, increasing northward) and 700/800 (N–S, increasing eastward) rules against
+  // the bounding boxes of *every* 500–986 relation in OSM (not just the ones bundled)
+  const bbFacts = [...bbByRef].map(([ref, b]) => {
+    const ew = (b[2] - b[0]) * 111.32 * Math.cos(((b[1] + b[3]) / 2) * Math.PI / 180), ns = (b[3] - b[1]) * 110.57;
+    return { ref, axis: ew > ns * 1.4 ? 'ew' : ns > ew * 1.4 ? 'ns' : 'diag', meanLat: (b[1] + b[3]) / 2, meanLon: (b[0] + b[2]) / 2, span: Math.round(Math.max(ew, ns)) };
+  });
+  const ewSet = bbFacts.filter((h) => +h.ref < 700 && +h.ref >= 500);
+  const nsSet = bbFacts.filter((h) => +h.ref >= 700 && +h.ref < 900);
+  const coreSet = bbFacts.filter((h) => +h.ref <= 100);
+  const check = {
+    ew500_600: { n: ewSet.length, spearman_num_vs_lat: round(spearman(ewSet.map((h) => +h.ref), ewSet.map((h) => h.meanLat)), 3), axis: countAxis(ewSet) },
+    ns700_800: { n: nsSet.length, spearman_num_vs_lon: round(spearman(nsSet.map((h) => +h.ref), nsSet.map((h) => h.meanLon)), 3), axis: countAxis(nsSet) },
+    core_parity: parityTable(coreSet),
+    core_spearman_num_vs_lat: round(spearman(coreSet.map((h) => +h.ref), coreSet.map((h) => h.meanLat)), 3),
+    lat_range_500s: range(ewSet.filter((h) => +h.ref < 600).map((h) => h.meanLat)),
+    lat_range_600s: range(ewSet.filter((h) => +h.ref >= 600).map((h) => h.meanLat)),
+    lon_range_700s: range(nsSet.filter((h) => +h.ref < 800).map((h) => h.meanLon)),
+    lon_range_800s: range(nsSet.filter((h) => +h.ref >= 800).map((h) => h.meanLon)),
+  };
+  function range(v) { const s = v.slice().sort((a, b) => a - b); return { min: round(s[0], 2), p10: round(s[Math.floor(s.length * 0.1)], 2), median: round(s[Math.floor(s.length / 2)], 2), p90: round(s[Math.floor(s.length * 0.9)], 2), max: round(s[s.length - 1], 2) }; }
+  function countAxis(s) { return s.reduce((o, h) => ((o[h.axis] = (o[h.axis] || 0) + 1), o), {}); }
+  function parityTable(s) {
+    const t = { odd: {}, even: {} };
+    for (const h of s) { const k = +h.ref % 2 ? 'odd' : 'even'; t[k][h.axis] = (t[k][h.axis] || 0) + 1; }
+    return t;
+  }
+  // latitude band of each 500/600 highway, expressed as the nearest city/town latitude (for explanations)
+  const latAnchors = places.filter((p) => p.tier === 1);
+  for (const h of hwOut) {
+    if (h.axis === 'ew' || h.series === '500' || h.series === '600') {
+      const a = latAnchors.reduce((m, p) => (Math.abs(p.lat - h.meanLat) < Math.abs(m.lat - h.meanLat) ? p : m));
+      h.band = { kind: 'lat', name: a.name };
+    } else {
+      const a = latAnchors.reduce((m, p) => (Math.abs(p.lon - h.meanLon) < Math.abs(m.lon - h.meanLon) ? p : m));
+      h.band = { kind: 'lon', name: a.name };
+    }
+    delete h.meanLat; delete h.meanLon;
+  }
+
+  const { lakes, notes } = await buildLakes(outline, cgnLakes);
+  const lakesOut = lakes.map((f, i) => {
+    const p = f.properties;
+    // nearest town/city to lake centroid-ish (first vertex average) for a hint after reveal
+    const ring = f.geometry.type === 'Polygon' ? f.geometry.coordinates[0] : f.geometry.coordinates[0][0];
+    const cx = ring.reduce((s, q) => s + q[0], 0) / ring.length, cy = ring.reduce((s, q) => s + q[1], 0) / ring.length;
+    let best = null, bd = Infinity;
+    for (const pl of refPlaces) { const d = haversine([cx, cy], [pl.lon, pl.lat]); if (d < bd) { bd = d; best = pl; } }
+    return { id: 'l-' + p.osm.replace('/', '-'), name: p.name, areaKm2: p.area, osm: p.osm, cgndb: p.cgndb, tier: i < 12 ? 1 : i < 28 ? 2 : 3, near: { name: best.name, km: Math.round(bd) }, geometry: f.geometry };
+  });
+  // famous small lakes shouldn't land in the hardest tier
+  for (const l of lakesOut) if (MUST_LAKES.includes(l.name) && l.tier === 3) l.tier = 2;
+
+  const { zones, inZone } = await buildZones();
+  for (const p of places) {
+    const z = inZone([p.lon, p.lat]);
+    p.zones = z ? [z] : [];
+  }
+  for (const h of hwOut) h.zones = zonesOfLines(h.geometry.type === 'LineString' ? [h.geometry.coordinates] : h.geometry.coordinates, inZone);
+  for (const l of lakesOut) {
+    const rings = l.geometry.type === 'Polygon' ? l.geometry.coordinates : l.geometry.coordinates.flat();
+    l.zones = zonesOfLines(rings, inZone);
+  }
+  const noZone = places.filter((p) => !p.zones.length).map((p) => p.name);
+  if (noZone.length) problems.push(`places outside every economic region polygon: ${noZone.join(', ')}`);
+
+  const write = (name, obj) => {
+    const file = path.join(OUT, name);
+    fs.writeFileSync(file, JSON.stringify(obj));
+    log('wrote', path.relative(ROOT, file), (fs.statSync(file).size / 1024).toFixed(0) + ' KB');
+  };
+  write('outline.json', outline);
+  write('places.json', places);
+  write('highways.json', hwOut);
+  write('lakes.json', lakesOut);
+  write('zones.json', zones);
+  const report = {
+    built: new Date().toISOString(),
+    counts: { places: places.length, highways: hwOut.length, lakes: lakesOut.length },
+    numberingCheck: check,
+    numberingExceptions: {
+      ew500_600_not_ew: ewSet.filter((h) => h.axis !== 'ew').map((h) => `${h.ref} (${h.axis}, span ${h.span} km)`),
+      ns700_800_not_ns: nsSet.filter((h) => h.axis !== 'ns').map((h) => `${h.ref} (${h.axis}, span ${h.span} km)`),
+      core_axes: coreSet.sort((a, b) => +a.ref - +b.ref).map((h) => `${h.ref}:${h.axis}`).join(' '),
+    },
+    zoneCounts: Object.fromEntries(zones.map((z) => [z.id, {
+      places: places.filter((p) => p.zones.includes(z.id)).length,
+      highways: hwOut.filter((h) => h.zones.includes(z.id)).length,
+      lakes: lakesOut.filter((l) => l.zones.includes(z.id)).length,
+    }])),
+    placeProblems: problems,
+    lakeNotes: notes,
+  };
+  fs.writeFileSync(path.join(ROOT, 'scripts', 'data-report.json'), JSON.stringify(report, null, 2));
+  log('report → scripts/data-report.json');
+  log(JSON.stringify(report.numberingCheck));
+}
+
+main().catch((e) => { console.error(e); process.exit(1); });

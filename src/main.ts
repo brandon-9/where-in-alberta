@@ -1,0 +1,453 @@
+import '@fontsource-variable/bricolage-grotesque';
+import '@fontsource/dm-mono/400.css';
+import '@fontsource/dm-mono/500.css';
+import './styles.css';
+import outline from './data/outline.json';
+import type { FeatureCollection, GeometryCollection } from 'geojson';
+import type { LonLat, Mode, Question, Result } from './types';
+import { MapView, PIN_SVG, wait } from './map';
+import { LEVELS, ROUND_LENGTH, findQuestion, itemById, lakes, highways, places, makeRound, promptFor, scoreGuess, verdict, zones, zoneById, zoneCounts } from './game';
+import { explainHighway, seriesLabel } from './highwayInfo';
+import { loadProgress, saveProgress, resetProgress, storageAvailable, type Progress } from './storage';
+import { fixWinding } from './geo';
+import { blip, buzz, countUp, esc, fmtKm, h, shieldSVG } from './ui';
+
+// ---------------------------------------------------------------- state
+let progress: Progress = loadProgress();
+let round: Question[] = [];
+let idx = 0;
+let results: Result[] = [];
+let total = 0;
+let state: 'menu' | 'ask' | 'reveal' | 'summary' = 'menu';
+
+const params = new URLSearchParams(location.search);
+const app = document.getElementById('app')!;
+const mapHost = document.getElementById('map')!;
+const sheet = document.getElementById('sheet')!;
+const hud = document.getElementById('hud')!;
+const zoomCtl = document.getElementById('zoom-ctl')!;
+
+// accept either a FeatureCollection or a bare GeometryCollection from the data build
+const rawOutline = outline as unknown as FeatureCollection | GeometryCollection;
+const outlineFC: FeatureCollection = rawOutline.type === 'FeatureCollection' ? rawOutline
+  : { type: 'FeatureCollection', features: rawOutline.geometries.map((geometry) => ({ type: 'Feature', properties: {}, geometry })) };
+outlineFC.features.forEach((f) => fixWinding(f.geometry));
+const map = new MapView(mapHost, outlineFC);
+const desktop = () => window.matchMedia('(min-width: 900px)').matches;
+
+function syncInsets() {
+  if (desktop()) map.setInsets({ top: 76, bottom: 0, left: sheet.offsetWidth + 40, right: 0 });
+  else if (state === 'menu' || state === 'summary') {
+    // postcard hero: fit the province into the space above the card
+    const card = sheet.querySelector('.sheet-inner:not(.leaving)') as HTMLElement | null;
+    map.setInsets({ top: 56, bottom: card ? Math.min(card.offsetHeight + 16, window.innerHeight - 220) : 420, left: 0, right: 0 });
+  } else map.setInsets({ top: 72, bottom: 196, left: 0, right: 0 });
+  map.layout();
+}
+
+const bestKey = () => { const s = progress.settings; return `${s.mode}:${s.level}${s.zone && s.zone !== 'all' ? ':' + s.zone : ''}`; };
+
+function applyZone(duration = 800) {
+  const z = progress.settings.zone;
+  map.setZone(z === 'all' ? null : zoneById(z), zones, duration);
+}
+
+// menu attract mode: pins pop up at real towns behind the postcard
+let attractTimer = 0;
+function attract(on: boolean) {
+  clearInterval(attractTimer);
+  if (!on || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+  const z = progress.settings.zone;
+  let pool = places.filter((p) => p.tier <= 2 && (z === 'all' || p.zones?.includes(z)));
+  if (pool.length < 5) pool = places.filter((p) => z === 'all' || p.zones?.includes(z));
+  attractTimer = window.setInterval(() => {
+    if (state !== 'menu' || document.hidden) return;
+    const p = pool[Math.floor(Math.random() * pool.length)];
+    map.flash([p.lon, p.lat], esc(p.name));
+  }, 1500);
+}
+window.addEventListener('resize', syncInsets);
+
+map.onTap((p) => {
+  if (state !== 'ask') return;
+  map.setGuess(p);
+  blip('drop', progress.settings.sound);
+  buzz(12);
+  const btn = sheet.querySelector<HTMLButtonElement>('.lock');
+  if (btn) { btn.disabled = false; btn.classList.add('ready'); }
+  sheet.querySelector('.hint')?.classList.add('done');
+});
+
+zoomCtl.addEventListener('click', (e) => {
+  const b = (e.target as HTMLElement).closest('button');
+  if (!b) return;
+  blip('tap', progress.settings.sound);
+  if (b.dataset.z === 'in') map.zoomBy(1.8);
+  else if (b.dataset.z === 'out') map.zoomBy(1 / 1.8);
+  else map.resetView();
+});
+
+// ---------------------------------------------------------------- sheet transitions
+function swap(render: (el: HTMLElement) => void, cls: string) {
+  const next = h('div', { class: `sheet-inner ${cls}` });
+  render(next);
+  const prev = sheet.querySelector('.sheet-inner');
+  if (prev) {
+    prev.classList.add('leaving');
+    setTimeout(() => prev.remove(), 260);
+  }
+  sheet.dataset.state = cls;
+  app.dataset.state = cls;
+  sheet.appendChild(next);
+  requestAnimationFrame(() => next.classList.add('in'));
+}
+
+// ---------------------------------------------------------------- HUD
+function renderHud() {
+  if (state === 'menu') { hud.innerHTML = brandHTML(); return; }
+  const dots = round.map((_, i) => {
+    const r = results[i];
+    const c = r ? (r.hit ? 'hit' : r.score >= 300 ? 'near' : 'miss') : i === idx ? 'now' : '';
+    return `<i class="dot ${c}"></i>`;
+  }).join('');
+  hud.innerHTML = `
+    <button class="hud-home" aria-label="Back to menu" title="Menu">${miniPin()}</button>
+    <div class="hud-mid"><div class="dots">${dots}</div><div class="hud-count">${Math.min(idx + 1, round.length)} / ${round.length}${progress.settings.zone !== 'all' ? ` · ${esc(zoneById(progress.settings.zone)?.short ?? '')}` : ''}</div></div>
+    <div class="hud-score"><span class="pts">${total.toLocaleString('en-CA')}</span><span class="streak ${progress.streak >= 2 ? 'hot' : ''}" title="Streak">🔥${progress.streak}</span></div>`;
+  hud.querySelector('.hud-home')!.addEventListener('click', () => { if (confirm('Leave this round?')) toMenu(); });
+}
+
+const brandHTML = () => `<div class="brand">${miniPin()}<span>Pin <b>Alberta</b></span></div>`;
+const miniPin = () => `<span class="mini-pin">${PIN_SVG}</span>`;
+
+// ---------------------------------------------------------------- menu
+function toMenu() {
+  state = 'menu';
+  map.clearReveal(null);
+  map.clearTrail();
+  map.tapEnabled = false;
+  map.resetView();
+  renderHud();
+  swap(renderMenu, 'menu');
+  requestAnimationFrame(() => { syncInsets(); applyZone(0); });
+  attract(true);
+}
+
+function missList(): { id: string; name: string; misses: number }[] {
+  return Object.entries(progress.items)
+    .filter(([, s]) => s.misses > s.hits || s.misses >= 2)
+    .sort((a, b) => b[1].misses - a[1].misses)
+    .map(([id, s]) => {
+      const q = itemById(id);
+      return q ? { id, name: q.kind === 'highways' ? `Hwy ${q.item.ref}` : q.item.name, misses: s.misses } : null;
+    })
+    .filter(Boolean) as { id: string; name: string; misses: number }[];
+}
+
+function renderMenu(el: HTMLElement) {
+  const s = progress.settings;
+  const misses = missList();
+  const modes: { id: Mode; label: string; icon: string; n: number }[] = [
+    { id: 'mix', label: 'Mix', icon: '🎲', n: 0 },
+    { id: 'places', label: 'Places', icon: '📍', n: places.length },
+    { id: 'highways', label: 'Highways', icon: '🛣️', n: highways.length },
+    { id: 'lakes', label: 'Lakes', icon: '🌊', n: lakes.length },
+  ];
+  if (misses.length >= 3) modes.push({ id: 'misses', label: 'My misses', icon: '🎯', n: misses.length });
+  if (s.mode === 'misses' && misses.length < 3) s.mode = 'mix';
+  const best = progress.best[bestKey()] ?? 0;
+  if (!zoneById(s.zone)) s.zone = 'all';
+  const zoneOpts = [{ id: 'all', short: 'All Alberta' }, ...zones];
+
+  el.innerHTML = `
+    <div class="menu-head">
+      <h1>Where in <span class="hl">Alberta</span>?</h1>
+      <p class="lede">We name a town, highway or lake. You drop the pin.</p>
+    </div>
+    <div class="field">
+      <div class="label">What to play</div>
+      <div class="tiles" role="radiogroup">${modes.map((m) => `
+        <button class="tile ${s.mode === m.id ? 'on' : ''}" data-mode="${m.id}" role="radio" aria-checked="${s.mode === m.id}" aria-label="${m.label}">
+          <span class="ico">${m.icon}</span><span class="t-l">${m.label}</span></button>`).join('')}
+      </div>
+    </div>
+    <div class="field">
+      <div class="label">Region <span class="zone-note"></span></div>
+      <div class="zone-row" role="radiogroup" aria-label="Region">${zoneOpts.map((z) => `
+        <button class="zchip ${s.zone === z.id ? 'on' : ''}" data-zone="${z.id}" role="radio" aria-checked="${s.zone === z.id}">${esc(z.short)}</button>`).join('')}
+      </div>
+    </div>
+    <div class="field ${s.mode === 'misses' ? 'disabled' : ''}">
+      <div class="label">Difficulty</div>
+      <div class="seg" role="radiogroup">${LEVELS.map((l) => `
+        <button class="seg-b ${s.level === l.id ? 'on' : ''}" data-level="${l.id}" role="radio" aria-checked="${s.level === l.id}">${l.name}</button>`).join('')}
+        <span class="seg-thumb" style="--i:${s.level - 1}"></span>
+      </div>
+      <p class="blurb">${LEVELS[s.level - 1].blurb}</p>
+    </div>
+    <button class="cta start">Start round <span class="arrow">→</span></button>
+    <div class="stats">
+      <span><b>${progress.games}</b> rounds</span><span><b class="best-v">${best.toLocaleString('en-CA')}</b> best here</span><span><b>${progress.bestStreak}</b> best streak</span>
+    </div>
+    ${misses.length ? `<div class="misses"><div class="label">You keep missing</div><div class="miss-chips">${misses.slice(0, 6).map((m) => `<span class="miss">${esc(m.name)} <i>×${m.misses}</i></span>`).join('')}</div></div>` : ''}
+    <footer class="credits">
+      <button class="linkish sound">${s.sound ? '🔊 Sound on' : '🔈 Sound off'}</button>
+      ${progress.games ? '<button class="linkish reset">Reset progress</button>' : ''}
+      ${storageAvailable() ? '' : '<span class="warn">Progress won’t be saved (storage unavailable)</span>'}
+      <p>Data: CGNDB/NRCan, Alberta Municipal Affairs &amp; GeoDiscover Alberta (OGL) · © OpenStreetMap contributors (ODbL) · Natural Earth</p>
+    </footer>`;
+
+  el.querySelectorAll<HTMLButtonElement>('[data-mode]').forEach((b) => b.addEventListener('click', () => {
+    s.mode = b.dataset.mode!; saveProgress(progress); blip('tap', s.sound); swap(renderMenu, 'menu');
+  }));
+  el.querySelectorAll<HTMLButtonElement>('[data-level]').forEach((b) => b.addEventListener('click', () => {
+    s.level = +b.dataset.level!; saveProgress(progress); blip('tap', s.sound);
+    el.querySelectorAll('.seg-b').forEach((x) => x.classList.toggle('on', x === b));
+    (el.querySelector('.seg-thumb') as HTMLElement).style.setProperty('--i', String(s.level - 1));
+    el.querySelector('.blurb')!.textContent = LEVELS[s.level - 1].blurb;
+    el.querySelector('.stats b:nth-child(1)');
+  }));
+  const zoneNote = () => {
+    const n = el.querySelector('.zone-note')!;
+    if (s.zone === 'all') { n.textContent = ''; return; }
+    const c = zoneCounts(s.zone, s.level);
+    n.textContent = `· ${c.places} places, ${c.highways} highways, ${c.lakes} lakes`;
+  };
+  zoneNote();
+  el.querySelectorAll<HTMLButtonElement>('[data-zone]').forEach((b) => b.addEventListener('click', () => {
+    s.zone = b.dataset.zone!; saveProgress(progress); blip('tap', s.sound);
+    el.querySelectorAll<HTMLElement>('.zchip').forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-checked', String(x === b)); });
+    b.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
+    zoneNote();
+    el.querySelector('.best-v')!.textContent = (progress.best[bestKey()] ?? 0).toLocaleString('en-CA');
+    applyZone();
+  }));
+  el.querySelectorAll<HTMLButtonElement>('[data-level]').forEach((b) => b.addEventListener('click', zoneNote));
+  el.querySelector('.start')!.addEventListener('click', () => startRound());
+  el.querySelector('.sound')!.addEventListener('click', () => { s.sound = !s.sound; saveProgress(progress); swap(renderMenu, 'menu'); });
+  el.querySelector('.reset')?.addEventListener('click', () => {
+    if (confirm('Reset all scores, streaks and misses?')) { progress = resetProgress(); swap(renderMenu, 'menu'); }
+  });
+}
+
+// ---------------------------------------------------------------- round
+function startRound(first?: Question | null) {
+  const s = progress.settings;
+  round = makeRound(s.mode as Mode, s.level, progress, s.zone || 'all');
+  if (first) round = [first, ...round.filter((q) => q.item.id !== first.item.id)].slice(0, ROUND_LENGTH);
+  if (!round.length) return;
+  idx = 0; results = []; total = 0;
+  attract(false);
+  state = 'ask';
+  syncInsets();
+  applyZone(0);
+  map.clearTrail();
+  blip('tap', s.sound);
+  ask();
+}
+
+function ask() {
+  state = 'ask';
+  const q = round[idx];
+  map.clearReveal(idx > 0 ? round[idx - 1] : null);
+  map.resetView(500);
+  map.tapEnabled = true;
+  renderHud();
+  swap((el) => renderAsk(el, q), 'ask');
+}
+
+function renderAsk(el: HTMLElement, q: Question) {
+  const p = promptFor(q);
+  const icon = q.kind === 'highways' ? shieldSVG(q.item, 30) : q.kind === 'lakes' ? '<span class="q-ico">🌊</span>' : '<span class="q-ico">📍</span>';
+  el.innerHTML = `
+    <div class="q-row">
+      <div class="q-badge">${icon}</div>
+      <div class="q-text">
+        <div class="eyebrow">${esc(p.eyebrow)}</div>
+        <h2>Where is <span class="q-name">${esc(p.title)}</span>?</h2>
+        ${p.sub ? `<div class="q-sub">${esc(p.sub)}</div>` : ''}
+      </div>
+    </div>
+    <div class="ask-actions">
+      <div class="hint"><span class="tapdot"></span>Tap the map to drop your pin · pinch to zoom</div>
+      <button class="cta lock" disabled>Lock it in</button>
+    </div>`;
+  el.querySelector('.lock')!.addEventListener('click', lockIn);
+}
+
+async function lockIn() {
+  const g = map.guess;
+  if (state !== 'ask' || !g) return;
+  state = 'reveal';
+  const q = round[idx];
+  const r = scoreGuess(q, g as LonLat);
+  results[idx] = r;
+  total += r.score;
+  record(r);
+  const v = verdict(r);
+  swap((el) => renderReveal(el, r, v), 'reveal');
+  syncRevealInsets();
+  await map.reveal(r, revealLabel(q));
+  blip(v.tone === 'great' ? 'great' : v.tone === 'bad' ? 'bad' : 'good', progress.settings.sound);
+  buzz(v.tone === 'great' ? [10, 40, 10] : 20);
+  renderHud();
+}
+
+function syncRevealInsets() {
+  // reveal card is taller on mobile; zoom the answer into the space above it
+  const card = sheet.querySelector('.sheet-inner.reveal') as HTMLElement | null;
+  if (!desktop() && card) map.setInsets({ bottom: Math.min(card.offsetHeight + 24, window.innerHeight * 0.62) });
+}
+
+function revealLabel(q: Question): string {
+  if (q.kind === 'highways') return `Hwy ${q.item.ref}`;
+  return esc(q.item.name);
+}
+
+function record(r: Result) {
+  const id = r.q.item.id;
+  const s = progress.items[id] || { seen: 0, hits: 0, misses: 0, lastKm: 0, last: 0 };
+  s.seen++; s.lastKm = Math.round(r.km); s.last = Date.now();
+  if (r.hit) { s.hits++; progress.streak++; progress.bestStreak = Math.max(progress.bestStreak, progress.streak); }
+  else { s.misses++; progress.streak = 0; }
+  progress.items[id] = s;
+  saveProgress(progress);
+}
+
+function placeFacts(q: Question): string {
+  if (q.kind === 'places') {
+    const p = q.item;
+    const bits: string[] = [];
+    const t = p.type === 'Metis settlement' ? 'Métis settlement' : p.type;
+    bits.push(`<span class="tag">${esc(t)}</span>`);
+    if (p.pop) bits.push(`<span>pop. ${p.pop.toLocaleString('en-CA')} <small>(2025)</small></span>`);
+    if (p.near && p.near.km > 2) bits.push(`<span>${p.near.km} km from ${esc(p.near.name)}</span>`);
+    return bits.join('');
+  }
+  if (q.kind === 'lakes') {
+    const l = q.item;
+    return `<span class="tag">lake</span><span>${l.areaKm2 >= 10 ? Math.round(l.areaKm2) : l.areaKm2} km²${l.name === 'Lake Athabasca' || l.name === 'Cold Lake' ? ' (shared with Sask.)' : ''}</span><span>near ${esc(l.near.name)}</span>`;
+  }
+  return `<span class="tag">${esc(seriesLabel(q.item))}</span><span>${q.item.lenKm} km in AB</span>`;
+}
+
+function renderReveal(el: HTMLElement, r: Result, v: { title: string; tone: string }) {
+  const q = r.q;
+  const last = idx === round.length - 1;
+  let explain = '';
+  if (q.kind === 'highways') {
+    const ex = explainHighway(q.item);
+    const open = !r.hit;
+    explain = `<details class="explain" ${open ? 'open' : ''}>
+      <summary><span class="ex-badge">${shieldSVG(q.item, 22)} ${esc(ex.badge)}</span><span class="ex-cta">${open ? 'How the numbers work' : 'Why that number?'}</span></summary>
+      <ul>${ex.lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>
+    </details>`;
+  }
+  el.innerHTML = `
+    <div class="verdict ${v.tone}">
+      <div class="v-title">${esc(v.title)}</div>
+      <div class="v-name">${q.kind === 'highways' ? `Highway ${esc(q.item.ref)}` : esc(q.item.name)}</div>
+    </div>
+    <div class="numbers">
+      <div class="num km"><b class="km-v">0</b><span>km off</span></div>
+      <div class="num pts"><b>+<span class="pts-v">0</span></b><span>points</span></div>
+    </div>
+    <div class="facts">${placeFacts(q)}</div>
+    ${explain}
+    <button class="cta next">${last ? 'See results' : 'Next'} <span class="arrow">→</span></button>`;
+  setTimeout(() => {
+    countUp(el.querySelector('.km-v')!, r.km, 800, (n) => (r.km === 0 ? '0' : fmtKm(n)));
+    countUp(el.querySelector('.pts-v')!, r.score, 1000);
+  }, 500);
+  el.querySelector('.next')!.addEventListener('click', next);
+  el.querySelector('details')?.addEventListener('toggle', () => requestAnimationFrame(syncRevealInsets));
+}
+
+function next() {
+  if (state !== 'reveal') return;
+  blip('tap', progress.settings.sound);
+  syncInsets();
+  idx++;
+  if (idx >= round.length) summary();
+  else ask();
+}
+
+function summary() {
+  state = 'summary';
+  map.clearReveal(round[round.length - 1]);
+  map.resetView();
+  progress.games++;
+  const key = bestKey();
+  const isBest = total > (progress.best[key] ?? 0);
+  if (isBest) progress.best[key] = total;
+  saveProgress(progress);
+  renderHud();
+  swap((el) => {
+    const hits = results.filter((r) => r.hit).length;
+    const max = round.length * 1000;
+    const grade = total >= max * 0.8 ? 'Prairie legend' : total >= max * 0.6 ? 'Road-trip pro' : total >= max * 0.4 ? 'Getting the lay of the land' : 'Fresh off the plane';
+    el.innerHTML = `
+      <p class="kicker">round complete${isBest ? ' · <b class="newbest">new best!</b>' : ''}</p>
+      <h2 class="big"><span class="total">0</span><small> / ${max.toLocaleString('en-CA')}</small></h2>
+      <p class="grade">${grade} · ${hits}/${round.length} within range</p>
+      <ol class="recap">${results.map((r) => `
+        <li class="${r.hit ? 'hit' : 'miss'}"><span class="rn">${r.q.kind === 'highways' ? `Hwy ${esc(r.q.item.ref)}` : esc(r.q.item.name)}</span><span class="rk">${fmtKm(r.km)} km</span><span class="rp">+${r.score}</span></li>`).join('')}
+      </ol>
+      <div class="sum-actions"><button class="cta again">Play again <span class="arrow">↻</span></button><button class="ghost menu-b">Menu</button></div>`;
+    setTimeout(() => countUp(el.querySelector('.total')!, total, 1200), 200);
+    el.querySelector('.again')!.addEventListener('click', () => startRound());
+    el.querySelector('.menu-b')!.addEventListener('click', toMenu);
+  }, 'summary');
+  requestAnimationFrame(() => { syncInsets(); map.resetView(0); });
+  if (isBest || total >= round.length * 600) confetti();
+}
+
+function confetti() {
+  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+  const layer = h('div', { class: 'confetti' });
+  const colors = ['var(--canola)', 'var(--pin)', 'var(--lake)', 'var(--forest)', 'var(--paper)'];
+  for (let i = 0; i < 60; i++) {
+    const c = h('i');
+    c.style.setProperty('--x', `${Math.random() * 100}vw`);
+    c.style.setProperty('--d', `${0.9 + Math.random() * 1.4}s`);
+    c.style.setProperty('--r', `${Math.random() * 720 - 360}deg`);
+    c.style.background = colors[i % colors.length];
+    c.style.animationDelay = `${Math.random() * 0.4}s`;
+    layer.appendChild(c);
+  }
+  document.body.appendChild(layer);
+  setTimeout(() => layer.remove(), 3000);
+}
+
+// keyboard: Enter/Space to lock in or go next
+window.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter') return;
+  if (state === 'ask' && map.guess) lockIn();
+  else if (state === 'reveal') next();
+});
+
+// ---------------------------------------------------------------- boot (+ deterministic hooks for screenshots/tests)
+async function boot() {
+  syncInsets();
+  const q = params.get('q');
+  if (params.get('mode')) progress.settings.mode = params.get('mode')!;
+  if (params.get('level')) progress.settings.level = +params.get('level')!;
+  if (params.get('zone')) progress.settings.zone = params.get('zone')!;
+  if (q) {
+    const first = findQuestion(q);
+    startRound(first);
+    const pin = params.get('pin');
+    if (pin) {
+      const [lat, lon] = pin.split(',').map(Number);
+      await wait(400);
+      map.setGuess([lon, lat]);
+      const btn = sheet.querySelector<HTMLButtonElement>('.lock');
+      if (btn) { btn.disabled = false; btn.classList.add('ready'); }
+      if (params.has('reveal')) { await wait(300); lockIn(); }
+    }
+    return;
+  }
+  if (params.has('play')) { toMenu(); await wait(300); startRound(); return; }
+  toMenu();
+}
+boot();
