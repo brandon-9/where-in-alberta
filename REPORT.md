@@ -37,6 +37,40 @@ It shows km off, a counting-up score and a mini locator map.
     zoomed in that a 500–986 answer is among the fainter lines. The question's own oval marker
     already says that.
   - Road numbers appear only on reveal, with the existing shield or oval marker.
+- **Landscape**: Alberta's natural regions, from the Government of Alberta's *Natural Regions and
+  Subregions of Alberta* (OGL-Alberta), painted as soft tints with small marks:
+  - snow-capped peaks in the Alpine and Subalpine subregions;
+  - spruce plus a few peaks in the Montane;
+  - denser spruce in the Foothills, scattered spruce in the Boreal forest;
+  - aspen clumps and grass tufts in the Parkland, sparse grass tufts on the Grassland;
+  - granite stipple on the Canadian Shield.
+  Details:
+  - **How it's drawn**: everything is painted into **one canvas** under the SVG map: the paper, the
+    cut-out shadow, the tints and the marks.
+    - During a pinch or zoom animation the canvas is only moved with a CSS transform, so there is no
+      per-frame drawing.
+    - It is repainted once the view has been still for about 220 ms, and only if it is visibly
+      stretched (more than about 10%) or an edge could show.
+    - Repaints use up to 2× pixel density and at most 4 MP. Marks keep a constant on-screen size and
+      are anchored to the map, so they stay crisp at any zoom and don't slide.
+  - **Background only**: it sits under the grid, lakes, roads, dots, zones, pins and labels, and has
+    no pointer events. `?terrain=0` turns it off for A/B checks.
+  - **Frame times** (`node scripts/perf-zoom.mjs`, production build, Chromium, 390×844 at DPR 3,
+    **6× CPU throttle**, two zoom bursts each followed by a pause):
+
+    | | Frames | Median | 95th percentile | Max | Long tasks | Terrain repaints |
+    |---|---|---|---|---|---|---|
+    | Terrain **on** | 211 | 16.7 ms | 16.8 ms | 49.9 ms | one of 59 ms | 8.7, 13.1, 9.5, 9.0 ms |
+    | Terrain **off** | 215 | 16.7 ms | 16.7 ms | 16.8 ms | none | none |
+
+    - My first version used SVG pattern fills that rescaled while zooming. A canvas that repainted
+      at full density cost 100–150 ms per repaint at 6×. The current design brings repaints down to
+      about 10 ms.
+    - This is Chromium on a Mac with CPU throttling, not Safari on an iPhone.
+  - **Bundle size**: the JS bundle went from 752.5 KB (203.5 KB gzipped) to 833.8 KB (226.9 KB
+    gzipped), +81 KB raw and +23 KB gzipped. The landscape data is 19 KB of that gzipped.
+  - **Hillshade**: skipped. Real elevation data would add size and a raster layer, so the peaks are
+    illustrative, placed by subregion rather than at real summits.
 - **Town dots and lakes**: always drawn, unlabelled, in every mode.
   - **Layer order**: land and survey grid, then lakes, roads, town dots, the zone overlay, and finally
     the game marks (trail, answer, pins, labels).
@@ -143,6 +177,7 @@ for "the" location would be arbitrary. This rewards knowing the corridor.
 | Municipal status and 2025 population | Alberta Municipal Affairs Population List 2025 | OGL–Alberta |
 | Highways, lakes | OpenStreetMap via Overpass | ODbL 1.0 (attribution in-game) |
 | Outline and zones | StatCan 2021 economic regions, from GeoDiscover Alberta census boundaries | OGL–Alberta |
+| Landscape | Natural Regions and Subregions of Alberta (Government of Alberta) | OGL–Alberta |
 | Check only | GeoNames CA.zip | CC BY 4.0 |
 
 Nothing is hand-typed. `scripts/build-data.mjs` downloads, filters, clips and simplifies
@@ -228,6 +263,8 @@ Computed from every 500–986 relation in OSM:
 - /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/11-round-summary-390.png
 - /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/15-question-place-zoomed-edmonton-390.png (place question zoomed in near Edmonton: all dot tiers, lakes, roads)
 - /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/16-question-lake-390.png (lake question: the answer lake looks like every other lake)
+- /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/17-question-zoomed-banff-390.png (zoomed into the Rockies near Banff)
+- /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/18-question-zoomed-southeast-prairie-390.png (south-east prairie: grassland, Cypress Hills montane)
 - /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/12-zone-picker-central-390.png (zone picker)
 - /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/13-zone-question-central-390.png (zone-filtered question; zoomed in, so the 500–986 roads show)
 - /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/14-zone-rockies-highway-reveal-390.png
@@ -235,6 +272,7 @@ Computed from every 500–986 relation in OSM:
 **Desktop (1440 × 900):**
 
 - /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/09-desktop-start.png
+- /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/19-desktop-question-place.png (desktop place question with the landscape)
 - /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/10-desktop-highway-reveal.png
 
 ## Uncertainties and open points

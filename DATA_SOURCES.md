@@ -14,6 +14,7 @@ report [`scripts/spot-check.txt`](scripts/spot-check.txt).
 | `highways.json` | Highway lines (route relations, network `CA:AB:*` + Trans-Canada 1 and 16) | **OpenStreetMap** via the Overpass API | © OpenStreetMap contributors, [ODbL 1.0](https://opendatacommons.org/licenses/odbl/) |
 | `lakes.json` | Lake and reservoir polygons (`natural=water`) | **OpenStreetMap** via the Overpass API | © OpenStreetMap contributors, ODbL 1.0 |
 | `outline.json`, `zones.json` | Provincial outline (union of all economic regions) and practice regions | **Alberta Census Boundaries – Current** (Statistics Canada 2021 Census economic regions, republished by GeoDiscover Alberta): <https://open.alberta.ca/opendata/1e35d18f-cfa1-4bfe-b3ef-6ac8e18960e1>, SHP package <https://extranet.gov.ab.ca/srd/geodiscover/srd_pub/boundaries/census/Alberta_Census_Boundaries_SHP.zip> | Open Government Licence – Alberta |
+| `landscape.json` | Natural regions drawn as the map's landscape tints and textures | **Natural Regions and Subregions of Alberta** (Natural Regions Committee 2006; Government of Alberta), the ESRI REST resource listed on open.alberta.ca dataset [ee40ba5f-5bbb-431e-86b9-63a818e0c8d3](https://open.alberta.ca/opendata/ee40ba5f-5bbb-431e-86b9-63a818e0c8d3): `geospatial.alberta.ca/titan/rest/services/biota/natural_subregions_alberta_2005/FeatureServer/0` | Open Government Licence – Alberta |
 | (check only) | Independent coordinates for the spot-check | **GeoNames** `CA.zip` | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 
 **ODbL note:** `highways.json` and `lakes.json` are derived databases of OpenStreetMap data
@@ -130,6 +131,26 @@ line on the start screen carries the required attribution.
   and Upper Waterton Lake cross the provincial border.
 - Difficulty: the Easy pool is a short list of well-known lakes (`FAMOUS_LAKES`). Medium adds the
   rest of the 25 largest and the well-known smaller ones. Hard is everything else.
+
+## Landscape (natural regions)
+
+- The build asks the government map service for all 420 natural-subregion polygons as GeoJSON in
+  WGS84, generalized server-side to about 200 m.
+- Each of the 21 subregions is mapped to a drawing class (`LANDSCAPE` in the build script):
+  - **alpine**: Alpine and Subalpine (drawn with peaks)
+  - **montane**: Montane, including the Cypress Hills
+  - **foothills**: Upper and Lower Foothills
+  - **parkland**: Central, Foothills and Peace River Parkland
+  - **grassland**: Dry Mixedgrass, Mixedgrass, Northern Fescue and Foothills Fescue
+  - **shield**: Kazan Uplands (Canadian Shield)
+  - **boreal**: every Boreal subregion
+- The classes are dissolved, clipped to the provincial outline, simplified (about 2.5 km interval,
+  islands under 80 km² dropped) and rounded to 0.001°. The result is 75 KB, or 19 KB gzipped.
+- The mapping is recorded under `landscapeSubregions` in `scripts/data-report.json`.
+- This is decoration only: no question or score uses it. Its edges are generalized, so treat
+  boundaries as approximate at high zoom.
+- No elevation data or hillshade is used. Peaks are drawn in the Alpine and Subalpine subregions,
+  not at real summits.
 
 ## Zones (practice regions)
 

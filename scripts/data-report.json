@@ -1,9 +1,32 @@
 {
-  "built": "2026-12-05T20:05:41.955Z",
+  "built": "2026-12-05T20:53:44.493Z",
   "counts": {
     "places": 690,
     "highways": 81,
     "lakes": 59
+  },
+  "landscapeSubregions": {
+    "Alpine": "alpine",
+    "Athabasca Plain": "boreal",
+    "Boreal Subarctic": "boreal",
+    "Central Mixedwood": "boreal",
+    "Central Parkland": "parkland",
+    "Dry Mixedgrass": "grassland",
+    "Dry Mixedwood": "boreal",
+    "Foothills Fescue": "grassland",
+    "Foothills Parkland": "parkland",
+    "Kazan Uplands": "shield",
+    "Lower Boreal Highlands": "boreal",
+    "Lower Foothills": "foothills",
+    "Mixedgrass": "grassland",
+    "Montane": "montane",
+    "Northern Fescue": "grassland",
+    "Northern Mixedwood": "boreal",
+    "Peace River Parkland": "parkland",
+    "Peace-Athabasca Delta": "boreal",
+    "Subalpine": "alpine",
+    "Upper Boreal Highlands": "boreal",
+    "Upper Foothills": "foothills"
   },
   "numberingCheck": {
     "ew500_600": {

@@ -33,6 +33,22 @@ const SRC = {
   mapl: 'https://open.alberta.ca/dataset/8dae0ffd-dbb7-46f7-89eb-efa64b2ce385/resource/387c1c81-cfcb-4616-be4e-dc829c7fd6fb/download/2025-mapl-worksheets-for-internet-posting.xlsx',
   // Alberta Census Boundaries – Current (2021 Census; Statistics Canada boundaries republished by GeoDiscover Alberta, OGL-Alberta)
   censusBoundaries: 'https://extranet.gov.ab.ca/srd/geodiscover/srd_pub/boundaries/census/Alberta_Census_Boundaries_SHP.zip',
+  // Natural Regions and Subregions of Alberta (Natural Regions Committee 2006; OGL-Alberta). This is the
+  // ESRI REST resource listed on open.alberta.ca dataset ee40ba5f-5bbb-431e-86b9-63a818e0c8d3; we ask
+  // the server for GeoJSON in WGS84 with light server-side generalization (~200 m).
+  naturalSubregions: 'https://geospatial.alberta.ca/titan/rest/services/biota/natural_subregions_alberta_2005/FeatureServer/0/query?' +
+    new URLSearchParams({ where: '1=1', outFields: 'NSRNAME,NRNAME', outSR: '4326', maxAllowableOffset: '0.002', geometryPrecision: '5', f: 'geojson' }),
+};
+
+// Natural subregion → landscape class drawn on the map (texture + tint). Rocky Mountain is split so peaks
+// only appear in the Alpine and Subalpine subregions; the Montane valleys get a gentler treatment.
+const LANDSCAPE = {
+  'Alpine': 'alpine', 'Subalpine': 'alpine', 'Montane': 'montane',
+  'Upper Foothills': 'foothills', 'Lower Foothills': 'foothills',
+  'Central Parkland': 'parkland', 'Foothills Parkland': 'parkland', 'Peace River Parkland': 'parkland',
+  'Dry Mixedgrass': 'grassland', 'Mixedgrass': 'grassland', 'Northern Fescue': 'grassland', 'Foothills Fescue': 'grassland',
+  'Kazan Uplands': 'shield',
+  // every other subregion belongs to the Boreal natural region
 };
 
 // Practice zones = groups of Statistics Canada 2021 economic regions (ERUID → zone)
@@ -557,6 +573,25 @@ async function buildLakes(outline, cgnLakes) {
 }
 
 // ---------------------------------------------------------------- zones
+async function buildLandscape() {
+  const file = download(SRC.naturalSubregions, 'natural-subregions.geojson');
+  const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const names = new Map();
+  for (const f of raw.features) {
+    const nsr = f.properties.NSRNAME, nr = f.properties.NRNAME;
+    const cls = LANDSCAPE[nsr] ?? (nr === 'Boreal' ? 'boreal' : null);
+    if (!cls) throw new Error(`unmapped natural subregion ${nsr} (${nr})`);
+    f.properties = { cls };
+    names.set(nsr, cls);
+  }
+  fs.writeFileSync(path.join(RAW, 'nsr-classed.json'), JSON.stringify(raw));
+  // dissolve by class, clip to the outline, then simplify hard: this is background texture only
+  const out = await ms(`-i "${path.join(RAW, 'nsr-classed.json')}" name=ls -dissolve cls -i "${path.join(RAW, 'clip-outline.json')}" name=ab -clip target=ls ab -simplify target=ls interval=2500 keep-shapes -filter-islands target=ls min-area=80km2 -filter-slivers target=ls -o target=ls ls.json format=geojson precision=0.001`, {});
+  const fc = JSON.parse(out['ls.json']);
+  log('landscape classes', fc.features.map((f) => f.properties.cls).join(', '));
+  return { landscape: fc.features.map((f) => ({ cls: f.properties.cls, geometry: f.geometry })), subregions: Object.fromEntries([...names].sort()) };
+}
+
 async function buildZones() {
   const shp = censusShp('AB_ER_2021.shp');
   const map = Object.fromEntries(ZONES.flatMap((z) => z.ers.map((e) => [e, z.id])));
@@ -645,6 +680,8 @@ const NHS_CORE = new Set(['1', '2', '3', '4', '9', '15', '16', '28', '35', '43',
 
 async function main() {
   const { clip, outline } = await buildOutline();
+  fs.writeFileSync(path.join(RAW, 'clip-outline.json'), JSON.stringify(clip));
+  const { landscape, subregions } = await buildLandscape();
   const { places, problems } = await buildPlaces();
 
   const cgnRows = parseCSV(fs.readFileSync(path.join(RAW, 'cgn', fs.readdirSync(path.join(RAW, 'cgn')).find((f) => f.endsWith('.csv'))), 'utf8'));
@@ -751,9 +788,11 @@ async function main() {
   write('highways.json', hwOut);
   write('lakes.json', lakesOut);
   write('zones.json', zones);
+  write('landscape.json', landscape);
   const report = {
     built: new Date().toISOString(),
     counts: { places: places.length, highways: hwOut.length, lakes: lakesOut.length },
+    landscapeSubregions: subregions,
     numberingCheck: check,
     numberingExceptions: {
       ew500_600_not_ew: ewSet.filter((h) => h.axis !== 'ew').map((h) => `${h.ref} (${h.axis}, span ${h.span} km)`),

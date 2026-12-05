@@ -22,10 +22,13 @@ const shots = [
   ['08-question-highway-390', '?q=hwy:881&level=3', phone, 1200],
   ['15-question-place-zoomed-edmonton-390', '?q=calmar&level=2&view=53.45,-113.55,6', phone, 2000],
   ['16-question-lake-390', '?q=lake:pigeon lake&level=1', phone, 1200],
+  ['17-question-zoomed-banff-390', '?q=calmar&level=2&view=51.25,-115.75,6', phone, 2000],
+  ['18-question-zoomed-southeast-prairie-390', '?q=calmar&level=2&view=49.9,-111.0,4', phone, 2000],
   ['12-zone-picker-central-390', '?zone=central', phone, 1800],
   ['13-zone-question-central-390', '?zone=central&mode=places&level=2&play=1', phone, 1800],
   ['14-zone-rockies-highway-reveal-390', '?zone=rockies&q=hwy:40&level=2&pin=52.0,-115.3&reveal=1', phone, 4200],
   ['09-desktop-start', '', { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 }, 900],
+  ['19-desktop-question-place', '?q=calmar&level=2', { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 }, 1200],
   ['10-desktop-highway-reveal', '?q=hwy:2&level=1&pin=51.6,-112.4&reveal=1', { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 }, 4200],
 ];
 

@@ -6,6 +6,7 @@ import type { FeatureCollection, Geometry, MultiLineString, MultiPolygon } from 
 import type { LonLat, Question, Result, Zone } from './types';
 import { bboxOf } from './geo';
 import { shieldSVG } from './ui';
+import { Terrain, type Region } from './landscape';
 
 const SVGNS = 'http://www.w3.org/2000/svg';
 type Insets = { top: number; bottom: number; left: number; right: number };
@@ -39,6 +40,7 @@ export class MapView {
   private trailGroup: SVGGElement;
   private zoneGroup!: SVGGElement;
   private roadGroup!: SVGGElement;
+  private terrain: Terrain | null = null;
   private lakeGroup!: SVGGElement;
   private dotGroup!: SVGGElement;
   private dotEls: { el: SVGPathElement; pts: LonLat[] }[] = [];
@@ -139,6 +141,17 @@ export class MapView {
   onTap(fn: (p: LonLat) => void) { this.tapHandler = fn; }
 
   /**
+   * Natural-region landscape painted into one canvas under the SVG (see landscape.ts). The canvas takes
+   * over the paper fill and the cut-out shadow, so the SVG's own land and shadow are hidden.
+   */
+  setLandscape(regions: Region[]) {
+    this.terrain = new Terrain(this.host, this.outline, regions);
+    this.host.classList.add('has-terrain');
+    const { clientWidth: w, clientHeight: h } = this.host;
+    if (w && h) this.terrain.paint(this.t, this.projection, w, h);
+  }
+
+  /**
    * Unlabelled base layers. Lakes: every bundled lake in one filled path, identical styling, so the
    * answer to a lake question looks exactly like its neighbours until the reveal draws on top.
    * Towns: one path per tier; each place is a zero-length round-capped stroke with a non-scaling
@@ -193,6 +206,7 @@ export class MapView {
     this.projection.fitExtent([[pad + left, top + pad], [w - pad - right, Math.max(top + 120, h - bottom - pad)]], this.outline);
     for (const { el, geom } of this.geoEls) el.setAttribute('d', this.path(geom as never) || '');
     this.drawDots();
+    this.terrain?.paint(this.t, this.projection, w, h);
     this.zoomer.translateExtent([[-w * 0.5, -h * 0.5], [w * 1.5, h * 1.5]]).extent([[0, 0], [w, h]]);
     this.applyTransform();
   }
@@ -220,6 +234,8 @@ export class MapView {
       l.setAttribute('x2', String(x2)); l.setAttribute('y2', String(y2));
     }
     this.host.style.setProperty('--zoom', String(this.t.k));
+    // terrain canvas: CSS-transform the last painting now, repaint once the view settles
+    this.terrain?.follow(this.t, this.projection, this.host.clientWidth, this.host.clientHeight);
     const zoomedIn = this.t.k >= 1.8 ? '1' : '0';
     if (this.host.dataset.zoomed !== zoomedIn) this.host.dataset.zoomed = zoomedIn;
     // town dots: tier 1 always, tier 2 from 1.8×, tier 3 from 3×, tier 4 from 5×

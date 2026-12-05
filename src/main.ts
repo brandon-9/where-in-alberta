@@ -3,6 +3,8 @@ import '@fontsource/dm-mono/400.css';
 import '@fontsource/dm-mono/500.css';
 import './styles.css';
 import outline from './data/outline.json';
+import landscapeData from './data/landscape.json';
+import type { Region } from './landscape';
 import type { FeatureCollection, GeometryCollection } from 'geojson';
 import type { LonLat, Mode, Question, Result } from './types';
 import { MapView, PIN_SVG, wait, type RefLabel } from './map';
@@ -40,6 +42,11 @@ const map = new MapView(mapHost, outlineFC);
     type: 'MultiLineString',
     coordinates: highways.filter((hw) => cls(hw.series)).flatMap((hw) => hw.geometry.type === 'LineString' ? [hw.geometry.coordinates] : hw.geometry.coordinates),
   });
+  if (params.get('terrain') !== '0') { // ?terrain=0 turns the landscape off (for A/B frame-time checks)
+    const regions = landscapeData as unknown as Region[];
+    regions.forEach((r) => fixWinding(r.geometry));
+    map.setLandscape(regions);
+  }
   map.setRoads(lines((s) => s === 'core'), lines((s) => s !== 'core'));
   const dots = new Map<number, LonLat[]>();
   for (const p of places) { if (!dots.has(p.tier)) dots.set(p.tier, []); dots.get(p.tier)!.push([p.lon, p.lat]); }
@@ -225,7 +232,7 @@ function renderMenu(el: HTMLElement) {
       <button class="linkish sound">${s.sound ? '🔊 Sound on' : '🔈 Sound off'}</button>
       ${progress.games ? '<button class="linkish reset">Reset progress</button>' : ''}
       ${storageAvailable() ? '' : '<span class="warn">Progress won’t be saved (storage unavailable)</span>'}
-      <p>Data: CGNDB/NRCan · Alberta Municipal Affairs · StatCan boundaries via GeoDiscover Alberta (OGL) · © OpenStreetMap contributors (ODbL)</p>
+      <p>Data: CGNDB/NRCan · Alberta Municipal Affairs · StatCan boundaries and Natural Regions (Natural Regions Committee) via Government of Alberta (OGL) · © OpenStreetMap contributors (ODbL)</p>
     </footer>`;
 
   el.querySelectorAll<HTMLButtonElement>('[data-mode]').forEach((b) => b.addEventListener('click', () => {
