@@ -1,6 +1,7 @@
 # Where in Alberta?
 
-(Repository and folder name: `pin-alberta`.)
+Play it: <https://brandon-9.github.io/where-in-alberta/> (published from `main` by the GitHub Pages
+workflow in `.github/workflows/pages.yml`). Local folder name: `pin-alberta`.
 
 A mobile-first browser game for learning where Alberta's places, highways and lakes are.
 We name a town, hamlet, highway or lake; you drop a pin on a blank map of the province; the
@@ -46,7 +47,7 @@ npm run check:data   # spot-checks against GeoNames, known highway towns and CGN
 ## Screenshots
 
 `npm run screenshots` (with `npm run dev` running) captures the evidence screenshots in
-`screenshots/` using Playwright. To reproduce a specific state, use URL hooks:
+`screenshots/` using Playwright (the folder is git-ignored: regenerate it locally). To reproduce a specific state, use URL hooks:
 `?q=calmar&pin=53.27,-113.83&reveal=1`, `?q=calmar&view=53.45,-113.55,6` (zoomed question), `?q=hwy:628&pin=50.9,-113.3&reveal=1`, `?zone=central`.
 
 ## Tech
@@ -54,3 +55,10 @@ npm run check:data   # spot-checks against GeoNames, known highway towns and CGN
 Vite + TypeScript, d3-geo (Alberta 10TM-style transverse Mercator, central meridian 115°W) and
 d3-zoom for pinch-zoom/pan on a self-drawn SVG map. Fonts (Bricolage Grotesque, DM Mono, both
 SIL OFL) are bundled via Fontsource.
+
+## Licence
+
+The code is MIT-licensed (see [LICENSE](LICENSE)). The bundled data in `src/data/` is not: it stays
+under its own licences (Open Government Licence – Canada, Open Government Licence – Alberta, and ODbL
+for the OpenStreetMap-derived highways and lakes, © OpenStreetMap contributors); see
+[DATA_SOURCES.md](DATA_SOURCES.md). The bundled fonts are under the SIL Open Font License.

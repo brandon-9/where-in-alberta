@@ -121,7 +121,6 @@ It shows km off, a counting-up score and a mini locator map.
 ## How to run
 
 ```sh
-cd /Users/mac-mini/orca/workspaces/pin-alberta/first-playable
 npm install
 npm run dev          # http://localhost:5173
 npm run build        # tsc --noEmit + vite build → dist/ (passes)
@@ -322,15 +321,15 @@ text size, with no horizontal page scroll anywhere.
 
 **Screenshots (WebKit, 2×):**
 - Start screen:
-  - /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/2x-start-320x568.png
-  - /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/2x-start-390x844.png
-  - /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/2x-start-430x932.png
-  - /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/2x-start-844x390.png
+  - screenshots/2x-start-320x568.png
+  - screenshots/2x-start-390x844.png
+  - screenshots/2x-start-430x932.png
+  - screenshots/2x-start-844x390.png
 - Highway reveal:
-  - /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/2x-reveal-highway-320x568.png
-  - /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/2x-reveal-highway-390x844.png
-  - /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/2x-reveal-highway-430x932.png
-  - /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/2x-reveal-highway-844x390.png (landscape)
+  - screenshots/2x-reveal-highway-320x568.png
+  - screenshots/2x-reveal-highway-390x844.png
+  - screenshots/2x-reveal-highway-430x932.png
+  - screenshots/2x-reveal-highway-844x390.png (landscape)
 
 ## Plain prairie
 
@@ -342,8 +341,8 @@ prairie is the plain cream paper of the map.
   no second edge to go wrong.
 
 Screenshots (390 px):
-- /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/02-question-place-390.png (whole province)
-- /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/18-question-zoomed-southeast-prairie-390.png (south-east prairie)
+- screenshots/02-question-place-390.png (whole province)
+- screenshots/18-question-zoomed-southeast-prairie-390.png (south-east prairie)
 
 ## City labels on lake and highway questions
 
@@ -402,18 +401,18 @@ and appear as you zoom in. Collision-free labels took priority over "every city 
 
 **Screenshots (390 px):**
 - Lake question:
-  - /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/20-labels-lake-question-province-390.png
-  - /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/21-labels-lake-question-zoomed-390.png (4×, near Pigeon Lake)
+  - screenshots/20-labels-lake-question-province-390.png
+  - screenshots/21-labels-lake-question-zoomed-390.png (4×, near Pigeon Lake)
 - Highway question:
-  - /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/22-labels-highway-question-province-390.png
-  - /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/23-labels-highway-question-zoomed-390.png (3×, Calgary to Lethbridge)
-- Highway reveal with labels: /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/24-labels-highway-reveal-390.png
+  - screenshots/22-labels-highway-question-province-390.png
+  - screenshots/23-labels-highway-question-zoomed-390.png (3×, Calgary to Lethbridge)
+- Highway reveal with labels: screenshots/24-labels-highway-reveal-390.png
 
 ## Zoom performance: the zoom-freeze fixes (owner item 34)
 
 The owner's symptom on an iPhone was "a few times it kinda freezes when zooming around". I applied
 the fix plan from the perf review
-(`/Users/mac-mini/orca/workspaces/pin-alberta/perf-review/PERF_REVIEW.md`) in order:
+(a separate review document, not in this repo) in order:
 
 1. **`layout()` only re-projects when something changed.**
    - It returns early when the map box and insets are the same. That was every Next tap, round
@@ -542,28 +541,28 @@ ones for the owner's phone.
 
 **390 px wide (phone):**
 
-- /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/01-start-390.png (start screen: new name, roads)
-- /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/02-question-place-390.png (place question, whole province: roads, lakes, city dots)
-- /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/03-pin-dropped-390.png
-- /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/04-correct-reveal-calmar-390.png (place reveal: framing and context labels)
-- /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/05-wrong-highway-reveal-390.png (wrong highway, 616, with explanation)
-- /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/06-wrong-core-highway-390.png (wrong highway, 43)
-- /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/07-lake-reveal-390.png (lake reveal: framing and context labels)
-- /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/08-question-highway-390.png (highway question with roads; the answer is not distinguishable)
-- /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/11-round-summary-390.png
-- /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/15-question-place-zoomed-edmonton-390.png (place question zoomed in near Edmonton: all dot tiers, lakes, roads)
-- /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/16-question-lake-390.png (lake question: the answer lake looks like every other lake)
-- /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/17-question-zoomed-banff-390.png (zoomed into the Rockies near Banff)
-- /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/18-question-zoomed-southeast-prairie-390.png (south-east prairie: plain paper, Cypress Hills montane tint)
-- /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/12-zone-picker-central-390.png (zone picker)
-- /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/13-zone-question-central-390.png (zone-filtered question; zoomed in, so the 500–986 roads show)
-- /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/14-zone-rockies-highway-reveal-390.png
+- screenshots/01-start-390.png (start screen: new name, roads)
+- screenshots/02-question-place-390.png (place question, whole province: roads, lakes, city dots)
+- screenshots/03-pin-dropped-390.png
+- screenshots/04-correct-reveal-calmar-390.png (place reveal: framing and context labels)
+- screenshots/05-wrong-highway-reveal-390.png (wrong highway, 616, with explanation)
+- screenshots/06-wrong-core-highway-390.png (wrong highway, 43)
+- screenshots/07-lake-reveal-390.png (lake reveal: framing and context labels)
+- screenshots/08-question-highway-390.png (highway question with roads; the answer is not distinguishable)
+- screenshots/11-round-summary-390.png
+- screenshots/15-question-place-zoomed-edmonton-390.png (place question zoomed in near Edmonton: all dot tiers, lakes, roads)
+- screenshots/16-question-lake-390.png (lake question: the answer lake looks like every other lake)
+- screenshots/17-question-zoomed-banff-390.png (zoomed into the Rockies near Banff)
+- screenshots/18-question-zoomed-southeast-prairie-390.png (south-east prairie: plain paper, Cypress Hills montane tint)
+- screenshots/12-zone-picker-central-390.png (zone picker)
+- screenshots/13-zone-question-central-390.png (zone-filtered question; zoomed in, so the 500–986 roads show)
+- screenshots/14-zone-rockies-highway-reveal-390.png
 
 **Desktop (1440 × 900):**
 
-- /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/09-desktop-start.png
-- /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/19-desktop-question-place.png (desktop place question with the landscape)
-- /Users/mac-mini/orca/workspaces/pin-alberta/first-playable/screenshots/10-desktop-highway-reveal.png
+- screenshots/09-desktop-start.png
+- screenshots/19-desktop-question-place.png (desktop place question with the landscape)
+- screenshots/10-desktop-highway-reveal.png
 
 ## Uncertainties and open points
 

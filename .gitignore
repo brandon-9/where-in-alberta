@@ -2,5 +2,11 @@ node_modules
 dist
 data-raw
 .DS_Store
-screenshots/*.tmp
-.vite-*.log
+*.log
+.vite
+.env
+.env.*
+playwright-report
+test-results
+# evidence screenshots are regenerated locally (npm run screenshots); kept out of the public repo
+screenshots/

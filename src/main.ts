@@ -259,7 +259,7 @@ function renderMenu(el: HTMLElement) {
       <button class="linkish sound">${s.sound ? '🔊 Sound on' : '🔈 Sound off'}</button>
       ${progress.games ? '<button class="linkish reset">Reset progress</button>' : ''}
       ${storageAvailable() ? '' : '<span class="warn">Progress won’t be saved (storage unavailable)</span>'}
-      <p>Data: CGNDB/NRCan · Alberta Municipal Affairs · StatCan boundaries and Natural Regions (Natural Regions Committee) via Government of Alberta (OGL) · © OpenStreetMap contributors (ODbL)</p>
+      <p>Data: CGNDB/NRCan (OGL-Canada) · Alberta Municipal Affairs, StatCan boundaries and Natural Regions (Natural Regions Committee) via Government of Alberta (OGL-Alberta) · © OpenStreetMap contributors (ODbL)</p>
     </footer>`;
 
   el.querySelectorAll<HTMLButtonElement>('[data-mode]').forEach((b) => b.addEventListener('click', () => {
