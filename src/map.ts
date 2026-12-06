@@ -154,9 +154,13 @@ export class MapView {
    * roads from 3×. Unlabelled; painted into the base canvas under the roads and town dots, so every
    * city still has its usual tier-1 dot on top.
    */
-  setCities(footprint: MultiPolygon, arterials: MultiLineString) {
-    this.base.setLayer('urban', footprint);
-    this.base.setLayer('arterial', arterials);
+  /** Built-up footprints (tier 1 / tier 2 places) and arterials (major cities / other tier 1 / tier 2), item 37. */
+  setCities(footprint: { t1: MultiPolygon; t2: MultiPolygon }, arterials: { major: MultiLineString; t1: MultiLineString; t2: MultiLineString }) {
+    this.base.setLayer('urban1', footprint.t1);
+    this.base.setLayer('urban2', footprint.t2);
+    this.base.setLayer('artMajor', arterials.major);
+    this.base.setLayer('artT1', arterials.t1);
+    this.base.setLayer('artT2', arterials.t2);
   }
 
   /** City/town name labels (see labels.ts); shown only through showCityLabels. */

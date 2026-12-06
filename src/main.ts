@@ -54,12 +54,13 @@ const map = new MapView(mapHost, outlineFC);
   const dots = new Map<number, LonLat[]>();
   for (const p of places) { if (!dots.has(p.tier)) dots.set(p.tier, []); dots.get(p.tier)!.push([p.lon, p.lat]); }
   map.setBase({ type: 'MultiPolygon', coordinates: lakes.flatMap((l) => l.geometry.type === 'Polygon' ? [l.geometry.coordinates] : l.geometry.coordinates) }, dots);
-  // major-city footprints + arterials (item 37): not needed to play, so loaded as a separate chunk
+  // city and town footprints + arterials (item 37): not needed to play, so loaded as a separate chunk
   if (params.get('cities') !== '0') { // ?cities=0 turns them off (for A/B frame-time checks)
     import('./data/cities.json').then(({ default: c }) => {
-      const footprint = c.footprint as unknown as MultiPolygon;
-      fixWinding(footprint);
-      map.setCities(footprint, c.arterials as unknown as MultiLineString);
+      const fp = c.footprint as unknown as { t1: MultiPolygon; t2: MultiPolygon };
+      fixWinding(fp.t1);
+      fixWinding(fp.t2);
+      map.setCities(fp, c.arterials as unknown as { major: MultiLineString; t1: MultiLineString; t2: MultiLineString });
     }).catch(() => { /* context layer only: the game works without it */ });
   }
   if (LABELS) {

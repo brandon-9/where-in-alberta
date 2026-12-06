@@ -626,88 +626,119 @@ function zonesOfLines(lines, inZone, step = 1) {
   return [...set];
 }
 
-// ---------------------------------------------------------------- major cities (item 37)
-// The biggest cities get their built-up footprint (a soft urban tint) and, inside it only, their
-// arterial roads, so they read as cities rather than bigger dots.
+// ---------------------------------------------------------------- urban places (items 37, 37b)
+// Cities and towns get their built-up footprint (a soft urban tint) and, inside it only, their
+// arterial roads, so they read as settlements of their real size rather than bigger dots.
 //
-// Which cities: every city with a 2025 Municipal Affairs population of 50,000 or more (a natural
-// break: Medicine Hat 63k, then Spruce Grove 39k), plus the two urban service areas, Fort McMurray
-// and Sherwood Park, which the Municipal Affairs list does not count separately from their
-// specialized municipalities (Wood Buffalo, Strathcona County).
+// Which places: every tier-1 and tier-2 place that is a municipality with an urban core: the 19
+// cities, the 105 towns' tier-1/2 members (all 105 towns: tier 1 is 9,000+, tier 2 the rest), the
+// specialized municipalities Crowsnest Pass and Jasper, and the urban service areas Fort McMurray
+// and Sherwood Park. Following the game's tiers (not a population line inside a tier) keeps every
+// dot of a tier alike: either all of a tier's places have a footprint or none do.
 //
-// Footprint: StatCan's 2021 population-centre boundary file is the natural source, but its download
-// sits behind a browser security check that a build script cannot pass. Instead we use the 2021
-// dissemination areas (DAs) from the Alberta Census Boundaries package already used for the zones:
-// a DA holds roughly 400–700 people, so a DA of under DA_MAX_KM2 km² has ~270–470 people/km² or more,
-// close to StatCan's own population-centre rule (400/km²). Dense DAs are dissolved, and the
-// DAs inside each city's own 2021 boundary are dissolved, closed with a small buffer (fills the
-// gaps left by industrial land, parks and roads) and simplified.
+// Footprint, from OpenStreetMap: landuse = residential / commercial / retail / industrial polygons,
+// plus residential streets buffered by STREET_BUF_M (landuse is thinly mapped in some towns; the
+// streets are mapped everywhere), dissolved, closed (buffered out and back in by CLOSE_M, which
+// joins the blocks across roads and small parks without growing the outer edge), clipped to the
+// place's own municipal boundary (2021 census subdivision, Alberta Census Boundaries), stripped of
+// specks and small holes and simplified. Urban service areas and specialized municipalities (whose
+// boundaries are mostly rural) are also limited to RADIUS_KM around the place's point.
 //
-// Arterials: OpenStreetMap trunk / primary / secondary roads (not motorways or links: the ring
-// roads and freeways are already in the highway network), clipped to the footprints, one line per
-// divided road, simplified to 40 m (under 2 px at the deepest zoom).
+// Arterials: OpenStreetMap trunk / primary / secondary roads inside the footprint (not motorways or
+// links: the ring roads and freeways are in the highway network); in towns whose primary and
+// secondary roads inside the footprint add up to under TERTIARY_IF_KM, tertiary roads too (in small
+// towns the main street is usually tertiary, and primary/secondary are only the highway through).
+// One line per divided road, simplified to SIMPLIFY_M.
+const URBAN_TYPES = new Set(['city', 'town', 'urban service area', 'specialized municipality']);
 const MAJOR_POP = 50_000;
 const MAJOR_USA = ['Fort McMurray', 'Sherwood Park'];
-const DA_MAX_KM2 = 1.5;
-const FP_CLOSE_M = 500;   // buffer distance used to close the footprint (m)
-const USA_RADIUS_KM = 12; // urban service areas: dense DAs of the parent municipality within this distance
+const CSD_OF = { 'Fort McMurray': ['Wood Buffalo'], 'Sherwood Park': ['Strathcona County'], Lloydminster: ['Lloydminster (Part)'], 'Diamond Valley': ['Black Diamond', 'Turner Valley'] };
+const RADIUS_KM = { 'Fort McMurray': 12, 'Sherwood Park': 10, Jasper: 4 };
+const STREET_BUF_M = 60;
+const CLOSE_M = 150;
+const SPECK_KM2 = 0.1, SPECK_SHARE = 0.002; // drop parts under 0.1 km² or 0.2% of the place's footprint
+const HOLE_KM2 = 0.3;     // fill holes smaller than this (parks, school fields, rail yards)
+const DA_MAX_KM2 = 1.5, USA_MASK_M = 400; // urban service areas: see step 1
+const SIMPLIFY_M = 40;    // under 1 px at the deepest zoom (40×, ~48 m/px)
+const TERTIARY_IF_KM = 3;
 const TM = '+proj=tmerc +lon_0=-115 +k_0=0.9992 +x_0=500000 +datum=NAD83 +units=m'; // Alberta 10TM (metres)
 
-/** Unsigned area of a lon/lat ring in km² (local equirectangular; fine at city scale). */
+/** Unsigned area of a lon/lat ring in km² (local equirectangular; fine at town scale). */
 function ringKm2(ring) {
   const k = Math.cos((ring[0][1] * Math.PI) / 180) * 111.32, kl = 110.57;
   let a = 0;
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) a += (ring[j][0] * k) * (ring[i][1] * kl) - (ring[i][0] * k) * (ring[j][1] * kl);
   return Math.abs(a / 2);
 }
-function inPolygon(pt, poly) { let inside = false; for (const ring of poly) if (pointInRing(pt, ring)) inside = !inside; return inside; }
+const polysOf = (g) => (!g ? [] : g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : []);
+const linesOf = (g) => (!g ? [] : g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : []);
+const bboxOf = (coords) => {
+  let w = Infinity, s = Infinity, e = -Infinity, n = -Infinity;
+  for (const [x, y] of coords) { if (x < w) w = x; if (x > e) e = x; if (y < s) s = y; if (y > n) n = y; }
+  return [w, s, e, n];
+};
+const lineKm = (l) => l.slice(1).reduce((t, p, i) => t + haversine(l[i], p), 0);
+const fc = (features) => ({ type: 'FeatureCollection', features });
+// mapshaper's precision=0.0003 leaves float tails (53.52120000000001): round to 4 places in JS
+const snap = (pts) => pts.map(([x, y]) => [round(x, 4), round(y, 4)]);
+const feat = (geometry, properties = {}) => ({ type: 'Feature', properties, geometry });
 
 async function buildCities(places) {
-  const major = places.filter((p) => (p.type === 'city' && (p.pop ?? 0) >= MAJOR_POP) || (p.type === 'urban service area' && MAJOR_USA.includes(p.name)));
-  log('major cities', major.map((p) => `${p.name} (${p.pop ?? 'n/a'})`).join(', '));
-  if (major.length !== 10) throw new Error(`expected 10 major cities, got ${major.length}`);
+  const sel = places.filter((p) => p.tier <= 2 && URBAN_TYPES.has(p.type));
+  const isMajor = (p) => (p.type === 'city' && (p.pop ?? 0) >= MAJOR_POP) || MAJOR_USA.includes(p.name);
+  const count = (f) => sel.filter(f).length;
+  log('urban places', sel.length, `(tier 1: ${count((p) => p.tier === 1)}, of them major: ${count(isMajor)}; tier 2: ${count((p) => p.tier === 2)})`);
+  if (count(isMajor) !== 10) throw new Error(`expected 10 major cities, got ${count(isMajor)}`);
 
-  // 1. each city's own 2021 boundary (census subdivision); the urban service areas use their
-  //    specialized municipality, limited to USA_RADIUS_KM around the place's point
-  const csdOf = (p) => ({ 'Fort McMurray': 'Wood Buffalo', 'Sherwood Park': 'Strathcona County' })[p.name] ?? p.name;
-  const csdNames = new Set(major.map(csdOf));
-  const csdOut = await ms(`-i "${censusShp('AB_CSD_2021.shp')}" -filter "${JSON.stringify([...csdNames]).replace(/"/g, "'")}.includes(CSDNAME)" -proj wgs84 -o csd.json format=geojson geojson-type=FeatureCollection precision=0.0001`, {});
-  const csd = new Map(JSON.parse(csdOut['csd.json']).features.map((f) => [f.properties.CSDNAME, f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates]));
-  if (csd.size !== csdNames.size) throw new Error(`census subdivisions missing: ${[...csdNames].filter((n) => !csd.has(n)).join(', ')}`);
-  // 2. dense dissemination areas whose interior point lies in one of those boundaries
+  // 1. municipal boundaries (2021 census subdivisions), limited to a radius where RADIUS_KM says so
+  const csdOut = await ms(`-i "${censusShp('AB_CSD_2021.shp')}" -proj wgs84 -o csd.json format=geojson geojson-type=FeatureCollection precision=0.0001`, {});
+  const csd = new Map(JSON.parse(csdOut['csd.json']).features.map((f) => [f.properties.CSDNAME, f.geometry]));
+  const masks = new Map();
+  for (const p of sel) {
+    const names = CSD_OF[p.name] ?? [p.name];
+    const missing = names.filter((n) => !csd.has(n));
+    if (missing.length) throw new Error(`no 2021 census subdivision for ${p.name}: ${missing.join(', ')}`);
+    let mask = fc(names.map((n) => feat(csd.get(n))));
+    const r = RADIUS_KM[p.name];
+    if (r) {
+      const kx = 111.32 * Math.cos((p.lat * Math.PI) / 180), ring = [];
+      for (let i = 0; i <= 64; i++) { const a = (i % 64) / 64 * 2 * Math.PI; ring.push([round(p.lon + (r * Math.cos(a)) / kx, 5), round(p.lat + (r * Math.sin(a)) / 110.57, 5)]); }
+      const out = await ms('-i mask.json name=m -i circle.json name=c -clip target=m c -o target=m out.json format=geojson geojson-type=FeatureCollection', { 'mask.json': mask, 'circle.json': fc([feat({ type: 'Polygon', coordinates: [ring] })]) });
+      mask = JSON.parse(out['out.json']);
+    }
+    masks.set(p.name, mask);
+  }
+  // The urban service areas' municipalities (Strathcona County, Wood Buffalo) are mostly rural, and
+  // their acreage subdivisions have residential streets and landuse too: their mask is further limited
+  // to the census's dense dissemination areas (under DA_MAX_KM2, ~270+ people/km²) inside it,
+  // dissolved and widened by USA_MASK_M (so industrial edges and new streets next to them stay in).
   const daOut = await ms(`-i "${censusShp('AB_DA_2021.shp')}" -filter "LANDAREA < ${DA_MAX_KM2}" -proj wgs84 -each "ix=this.innerX, iy=this.innerY" -o da.json format=geojson geojson-type=FeatureCollection precision=0.00001`, {});
-  const das = [];
-  for (const f of JSON.parse(daOut['da.json']).features) {
-    const pt = [f.properties.ix, f.properties.iy];
-    const city = major.find((p) => csd.get(csdOf(p)).some((poly) => inPolygon(pt, poly)) &&
-      (csdOf(p) === p.name || haversine(pt, [p.lon, p.lat]) <= USA_RADIUS_KM));
-    if (city) das.push({ type: 'Feature', properties: { city: city.name }, geometry: f.geometry });
+  const das = JSON.parse(daOut['da.json']).features;
+  for (const p of sel.filter((q) => MAJOR_USA.includes(q.name))) {
+    const polys = masks.get(p.name).features.flatMap((f) => polysOf(f.geometry));
+    const inMask = das.filter((f) => polys.some((poly) => poly.reduce((ins, ring) => (pointInRing([f.properties.ix, f.properties.iy], ring) ? !ins : ins), false)));
+    const out = await ms(`-i da.json name=d -proj "${TM}" -dissolve2 -buffer ${USA_MASK_M} -dissolve2 -proj wgs84 -i mask.json name=m -clip target=m d -o target=m out.json format=geojson geojson-type=FeatureCollection`,
+      { 'da.json': fc(inMask.map((f) => feat(f.geometry))), 'mask.json': masks.get(p.name) });
+    masks.set(p.name, JSON.parse(out['out.json']));
+    log(`  ${p.name}: limited to ${inMask.length} dense dissemination areas`);
   }
-  log('  dense DAs in major cities', das.length);
-  fs.writeFileSync(path.join(RAW, 'city-das.json'), JSON.stringify({ type: 'FeatureCollection', features: das }));
-  // 3. dissolve per city, close (buffer out, merging nearby blocks and filling enclosed gaps left by
-  //    industrial land, parks and roads), drop small holes and stray specks, simplify
-  const fpOut = await ms(`-i "${path.join(RAW, 'city-das.json')}" -proj "${TM}" -dissolve2 city -buffer ${FP_CLOSE_M} fill-gaps -dissolve2 city -simplify interval=60 -proj wgs84 -o fp.json format=geojson geojson-type=FeatureCollection precision=0.0002`, {});
-  const fp = JSON.parse(fpOut['fp.json']);
-  fs.writeFileSync(path.join(RAW, 'city-footprints.json'), JSON.stringify(fp));
-  // drop stray specks (< 1.5 km²) and small holes (< 3 km²); mapshaper's -filter-slivers / -filter-islands
-  // misread the buffered rings (they emptied Fort McMurray), so this is done here
-  for (const f of fp.features) {
-    if (!f.geometry) throw new Error(`empty footprint for ${f.properties.city}`);
-    const polys = (f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates)
-      .filter((poly) => ringKm2(poly[0]) >= 1.5)
-      .map((poly) => [poly[0], ...poly.slice(1).filter((r) => ringKm2(r) >= 3)]);
-    f.geometry = polys.length === 1 ? { type: 'Polygon', coordinates: polys[0] } : { type: 'MultiPolygon', coordinates: polys };
-    log('  footprint', f.properties.city, polys.length + ' part(s)', polys.reduce((t, poly) => t + ringKm2(poly[0]) - poly.slice(1).reduce((h, r) => h + ringKm2(r), 0), 0).toFixed(0) + ' km²');
-  }
+  const boxOf = (name) => bboxOf(masks.get(name).features.flatMap((f) => polysOf(f.geometry).flat(2)));
 
-  // 4. arterials inside the footprints (one Overpass query over the footprints' bounding boxes)
-  const boxes = fp.features.map((f) => {
-    const c = (f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates).flat(2);
-    return [Math.min(...c.map((q) => q[1])), Math.min(...c.map((q) => q[0])), Math.max(...c.map((q) => q[1])), Math.max(...c.map((q) => q[0]))].map((v) => round(v, 3));
-  });
-  const q = `[out:json][timeout:300];(${boxes.map((b) => `way["highway"~"^(trunk|primary|secondary)$"](${b.join(',')});`).join('')});out geom qt;`;
-  const osm = await overpass(q, 'osm-city-arterials.json');
+  // 2. OSM landuse, residential streets and arterials over the boundaries' boxes: the two biggest
+  //    cities alone, the rest a dozen boxes per query (cached in data-raw)
+  const order = [...sel].sort((a, b) => (b.pop ?? 1e5) - (a.pop ?? 1e5));
+  const groups = [[order[0]], [order[1]]];
+  for (let i = 2; i < order.length; i += 12) groups.push(order.slice(i, i + 12));
+  const elements = new Map();
+  for (const g of groups) {
+    const boxes = g.map((p) => { const [w, s, e, n] = boxOf(p.name); return [s, w, n, e].map((v) => round(v, 3)).join(','); });
+    const q = `[out:json][timeout:900][maxsize:1073741824];(${boxes.map((b) =>
+      `way["landuse"~"^(residential|commercial|retail|industrial)$"](${b});rel["landuse"~"^(residential|commercial|retail|industrial)$"](${b});` +
+      `way["highway"~"^(residential|living_street|trunk|primary|secondary|tertiary)$"](${b});`).join('')});out geom qt;`;
+    const slug = g.length === 1 ? g[0].name.toLowerCase().replace(/[^a-z]+/g, '-') : `${g.length}-from-${g[0].name.toLowerCase().replace(/[^a-z]+/g, '-')}`;
+    const data = await overpass(q, `osm-urban-${slug}.json`);
+    for (const e of data.elements) elements.set(`${e.type}/${e.id}`, e);
+  }
   // divided roads are mapped as two one-way carriageways ~20 m apart, which halves nothing on screen but
   // doubles the data: keep one of each pair (the one running east, or north, along its main axis)
   const oneCarriageway = (e) => {
@@ -717,27 +748,82 @@ async function buildCities(places) {
     const dx = (b.lon - a.lon) * Math.cos((a.lat * Math.PI) / 180), dy = b.lat - a.lat;
     return Math.abs(dx) >= Math.abs(dy) ? dx > 0 : dy > 0;
   };
-  const lines = { type: 'FeatureCollection', features: osm.elements.filter((e) => e.type === 'way' && e.geometry?.length > 1 && oneCarriageway(e))
-    .map((e) => ({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: e.geometry.map((g) => [g.lon, g.lat]) } })) };
-  log('  arterial ways', lines.features.length);
-  fs.writeFileSync(path.join(RAW, 'city-arterials-raw.json'), JSON.stringify(lines));
-  const artOut = await ms(`-i "${path.join(RAW, 'city-arterials-raw.json')}" name=art -i "${path.join(RAW, 'city-footprints.json')}" name=fp -clip target=art fp -proj target=art "${TM}" -simplify target=art interval=40 -proj target=art wgs84 -o target=art art.json format=geojson geojson-type=FeatureCollection precision=0.0002`, {});
-  const art = JSON.parse(artOut['art.json']);
-  const artLines = art.features.flatMap((f) => (f.geometry?.type === 'LineString' ? [f.geometry.coordinates] : f.geometry?.coordinates ?? []));
+  const landuse = [], streets = [], roads = [];
+  for (const e of elements.values()) {
+    const t = e.tags ?? {};
+    if (t.landuse) {
+      if (e.type === 'way' && e.geometry?.length >= 4) {
+        const ring = e.geometry.map((g) => [g.lon, g.lat]);
+        if (ring[0][0] === ring.at(-1)[0] && ring[0][1] === ring.at(-1)[1]) landuse.push({ bb: bboxOf(ring), g: { type: 'Polygon', coordinates: [ring] } });
+      } else if (e.type === 'relation' && e.members) {
+        const { outer, inner } = ringsFromMembers(e.members);
+        if (outer.length) landuse.push({ bb: bboxOf(outer.flat()), g: { type: 'MultiPolygon', coordinates: outer.map((o) => [o, ...inner.filter((r) => pointInRing(r[0], o))]) } });
+      }
+    } else if (e.type === 'way' && e.geometry?.length > 1) {
+      const line = e.geometry.map((g) => [g.lon, g.lat]);
+      if (t.highway === 'residential' || t.highway === 'living_street') streets.push({ bb: bboxOf(line), g: line });
+      else if (oneCarriageway(e)) roads.push({ bb: bboxOf(line), g: line, cls: t.highway });
+    }
+  }
+  log('  OSM: landuse areas', landuse.length, '| residential streets', streets.length, '| arterial ways', roads.length);
+  const within = (bb, [w, s, e, n]) => bb[0] <= e && bb[2] >= w && bb[1] <= n && bb[3] >= s;
 
-  const polys = fp.features.flatMap((f) => (f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates));
+  // 3. per place: footprint and arterials
+  const fpByTier = { 1: [], 2: [] }, art = { major: [], t1: [], t2: [] }, stats = [];
+  for (const p of sel) {
+    const box = boxOf(p.name);
+    const lu = landuse.filter((x) => within(x.bb, box)), st = streets.filter((x) => within(x.bb, box));
+    // mapshaper's inward buffer now and then drops shapes for one distance (Elk Point at 150 m comes
+    // back empty, at 140 or 160 m it is fine; Edmonton loses 19 km² at 150 m): the unclosed union is
+    // merged back into the result so nothing mapped is ever lost, and the closing is run at three
+    // nearby distances, keeping the largest result (closing only ever adds area)
+    const inputs = { 'st.json': fc(st.map((x) => feat({ type: 'LineString', coordinates: x.g }))), 'lu.json': fc(lu.map((x) => feat(x.g))), 'mask.json': masks.get(p.name) };
+    let parts = [], total = 0;
+    for (const d of [CLOSE_M, CLOSE_M - 10, CLOSE_M + 10]) {
+      const out = await ms(`-i st.json name=st -proj "${TM}" -buffer ${STREET_BUF_M} -i lu.json name=lu -proj "${TM}" ` +
+        `-merge-layers target=st,lu force name=u -dissolve2 target=u -buffer target=u ${d} + name=c -dissolve2 target=c -buffer target=c -${d} ` +
+        `-merge-layers target=u,c force name=b -dissolve2 target=b -i mask.json name=m -proj "${TM}" -clip target=b m -simplify target=b interval=${SIMPLIFY_M} -proj target=b wgs84 ` +
+        `-o target=b fp.json format=geojson geojson-type=FeatureCollection precision=0.0003`, inputs);
+      const ps = JSON.parse(out['fp.json']).features.flatMap((f) => polysOf(f.geometry)).map((poly) => poly.map(snap));
+      const t = ps.reduce((sum, poly) => sum + ringKm2(poly[0]), 0);
+      if (t > total * 1.03) { if (total) log(`  ${p.name}: closing at ${d} m kept (${t.toFixed(1)} vs ${total.toFixed(1)} km²)`); parts = ps; total = t; }
+    }
+    const polys = parts.filter((poly) => ringKm2(poly[0]) >= Math.max(SPECK_KM2, SPECK_SHARE * total))
+      .map((poly) => [poly[0], ...poly.slice(1).filter((r) => ringKm2(r) >= HOLE_KM2)]);
+    if (!polys.length) throw new Error(`empty footprint for ${p.name}`);
+    const km2 = polys.reduce((t, poly) => t + ringKm2(poly[0]) - poly.slice(1).reduce((h, r) => h + ringKm2(r), 0), 0);
+    fpByTier[p.tier].push(...polys);
+
+    // arterials clipped to this footprint
+    const rd = roads.filter((x) => within(x.bb, box));
+    const aOut = await ms(`-i rd.json name=rd -i fp.json name=fp -clip target=rd fp -proj target=rd "${TM}" -simplify target=rd interval=${SIMPLIFY_M} -proj target=rd wgs84 -o target=rd art.json format=geojson geojson-type=FeatureCollection precision=0.0003`,
+      { 'rd.json': fc(rd.map((x) => feat({ type: 'LineString', coordinates: x.g }, { cls: x.cls }))), 'fp.json': fc([feat({ type: 'MultiPolygon', coordinates: polys })]) });
+    const clipped = JSON.parse(aOut['art.json']).features.flatMap((f) => linesOf(f.geometry).map((l) => ({ cls: f.properties.cls, l: snap(l) })));
+    const km = (re) => clipped.filter((c) => re.test(c.cls)).reduce((t, c) => t + lineKm(c.l), 0);
+    const ps = km(/^(primary|secondary)$/), tert = km(/^tertiary$/);
+    const withTertiary = !isMajor(p) && ps < TERTIARY_IF_KM;
+    const keep = clipped.filter((c) => c.cls !== 'tertiary' || withTertiary).map((c) => c.l);
+    art[isMajor(p) ? 'major' : p.tier === 1 ? 't1' : 't2'].push(...keep);
+    stats.push({ name: p.name, tier: p.tier, pop: p.pop ?? null, km2: round(km2, 1), parts: polys.length, landuse: lu.length, streets: st.length, primSecKm: round(ps, 1), tertiaryKm: round(tert, 1), withTertiary });
+  }
+  for (const s of stats) log(`  ${s.name.padEnd(22)} t${s.tier} pop ${String(s.pop ?? '–').padStart(8)}  ${String(s.km2).padStart(6)} km² ${s.parts} part(s)  ${s.pop ? round((s.km2 / s.pop) * 1000, 2) : '–'} km²/1k  p+s ${s.primSecKm} km${s.withTertiary ? ` + tertiary ${s.tertiaryKm} km` : ''}`);
+  fs.writeFileSync(path.join(RAW, 'urban-stats.json'), JSON.stringify(stats, null, 1));
+  const mls = (ls) => ({ type: 'MultiLineString', coordinates: joinWays(ls) });
   return {
-    cities: major.map((p) => p.name),
-    footprint: { type: 'MultiPolygon', coordinates: polys },
-    arterials: { type: 'MultiLineString', coordinates: joinWays(artLines) },
+    places: stats.map((s) => s.name),
+    footprint: { t1: { type: 'MultiPolygon', coordinates: fpByTier[1] }, t2: { type: 'MultiPolygon', coordinates: fpByTier[2] } },
+    arterials: { major: mls(art.major), t1: mls(art.t1), t2: mls(art.t2) },
   };
 }
 
 function writeCities(c) {
   const file = path.join(OUT, 'cities.json');
   fs.writeFileSync(file, JSON.stringify(c));
+  const n = (g) => g.coordinates.length;
   log('wrote', path.relative(ROOT, file), (fs.statSync(file).size / 1024).toFixed(0) + ' KB',
-    `(${c.footprint.coordinates.length} footprint polygons, ${c.arterials.coordinates.length} arterial lines)`);
+    `(${c.places.length} places; footprint polygons t1 ${n(c.footprint.t1)}, t2 ${n(c.footprint.t2)}; arterial lines major ${n(c.arterials.major)}, t1 ${n(c.arterials.t1)}, t2 ${n(c.arterials.t2)})`);
+  for (const [k, v] of Object.entries({ ...c.footprint, ...Object.fromEntries(Object.entries(c.arterials).map(([a, b]) => ['art-' + a, b])) }))
+    log(`  ${k}: ${(JSON.stringify(v).length / 1024).toFixed(0)} KB`);
 }
 
 // ---------------------------------------------------------------- highway facts (for explanations)
