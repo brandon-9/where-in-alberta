@@ -1,6 +1,6 @@
 // The static base map, painted into ONE <canvas> under the SVG (perf review item 34, step 4):
 // the paper and its cut-out shadow, the natural-region landscape, graticule, DLS meridians, lakes,
-// roads, town dots, the zone overlay and the province edge.
+// roads, the major cities' footprints and arterials, town dots, the zone overlay and the province edge.
 //
 // Why: the vector base map was ~24k path vertices that the browser re-rasterised on every pinch or
 // pan frame (and re-laid-out in WebKit, because of non-scaling strokes). Now:
@@ -21,7 +21,7 @@ import type { FeatureCollection, Geometry } from 'geojson';
 import type { LonLat } from './types';
 import type { Landscape } from './landscape';
 
-type Layer = 'graticule' | 'meridians' | 'lakes' | 'roadMinor' | 'roadCore' | 'zoneDim' | 'zoneEdge';
+type Layer = 'graticule' | 'meridians' | 'urban' | 'arterial' | 'lakes' | 'roadMinor' | 'roadCore' | 'zoneDim' | 'zoneEdge';
 interface Stroke { color: string; w: number; dash?: number[]; cap?: CanvasLineCap }
 
 const PAPER = '#f8efdc', SHADOW = 'rgba(11, 36, 44, 0.85)', EDGE = '#10262e';
@@ -33,6 +33,11 @@ const LAKE_FILL = 'rgba(169, 207, 230, 0.75)', LAKE_LINE: Stroke = { color: 'rgb
 const ROAD_CORE: Stroke = { color: 'rgba(185, 154, 107, 0.5)', w: 1.2, cap: 'round' };
 const ROAD_CORE_ZOOMED: Stroke = { color: 'rgba(185, 154, 107, 0.42)', w: 1.4, cap: 'round' };
 const ROAD_MINOR: Stroke = { color: 'rgba(201, 178, 138, 0.32)', w: 0.8, cap: 'round' }; // only from 1.8×
+// Major cities (item 37): built-up footprint as a soft warm "town block" tint over the landscape
+// (it hides the tree marks inside the city), and their arterial roads, thinner and quieter than the
+// highway network, only from 3× (zl 2) and only inside the footprints (clipped at build time).
+const URBAN_FILL = 'rgba(226, 196, 172, 0.9)', URBAN_EDGE: Stroke = { color: 'rgba(170, 124, 96, 0.5)', w: 0.8 };
+const ARTERIAL: Stroke = { color: 'rgba(160, 116, 88, 0.45)', w: 0.7, cap: 'round' };
 const ZONE_DIM = 'rgba(159, 180, 180, 0.55)';
 const ZONE_EDGE: Stroke = { color: 'rgba(16, 38, 46, 0.7)', w: 2, dash: [2, 5], cap: 'round' };
 // Town dots (item 37): a dark teal-ink core inside a cream halo, so settlements read apart from the
@@ -191,8 +196,11 @@ export class BaseMap {
     this.landscape?.paint(c, dpr, k);
     stroke(this.paths.get('graticule'), GRATICULE);
     stroke(this.paths.get('meridians'), MERIDIAN);
+    const urban = this.paths.get('urban');
+    if (urban) { c.fillStyle = URBAN_FILL; c.fill(urban); stroke(urban, URBAN_EDGE); }
     const lakes = this.paths.get('lakes');
     if (lakes) { c.fillStyle = LAKE_FILL; c.fill(lakes); stroke(lakes, LAKE_LINE); }
+    if (zl >= 2) stroke(this.paths.get('arterial'), ARTERIAL);
     if (zl >= 1) stroke(this.paths.get('roadMinor'), ROAD_MINOR);
     stroke(this.paths.get('roadCore'), zl >= 1 ? ROAD_CORE_ZOOMED : ROAD_CORE);
     // town dots: constant screen size, drawn in screen space, skipping those outside the canvas.

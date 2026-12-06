@@ -3,11 +3,13 @@
 //
 //   npm run build:data            # uses cached downloads in data-raw/ when present
 //   npm run build:data -- --fresh # re-download everything
+//   npm run build:data -- --only=cities  # only src/data/cities.json (major-city footprints + arterials)
 //
 // Sources (see DATA_SOURCES.md for licences):
 //   - Places:   Canadian Geographical Names Database (CGNDB), Alberta CSV  (NRCan, OGL-Canada)
 //   - Status/population: Alberta Municipal Affairs Population List 2025  (OGL-Alberta)
 //   - Highways & lakes: OpenStreetMap via the Overpass API  (ODbL)
+//   - Major-city footprints: 2021 dissemination areas from the same census package (density proxy)
 //   - Outline & practice zones: Alberta Census Boundaries 2021 (StatCan economic regions via GeoDiscover Alberta, OGL-Alberta)
 //
 // Every coordinate in the output comes from one of these files; nothing is typed by hand.
@@ -23,6 +25,7 @@ const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..')
 const RAW = path.join(ROOT, 'data-raw');
 const OUT = path.join(ROOT, 'src', 'data');
 const FRESH = process.argv.includes('--fresh');
+const ONLY = process.argv.find((a) => a.startsWith('--only='))?.slice(7) ?? null; // --only=cities
 fs.mkdirSync(RAW, { recursive: true });
 fs.mkdirSync(OUT, { recursive: true });
 
@@ -623,6 +626,120 @@ function zonesOfLines(lines, inZone, step = 1) {
   return [...set];
 }
 
+// ---------------------------------------------------------------- major cities (item 37)
+// The biggest cities get their built-up footprint (a soft urban tint) and, inside it only, their
+// arterial roads, so they read as cities rather than bigger dots.
+//
+// Which cities: every city with a 2025 Municipal Affairs population of 50,000 or more (a natural
+// break: Medicine Hat 63k, then Spruce Grove 39k), plus the two urban service areas, Fort McMurray
+// and Sherwood Park, which the Municipal Affairs list does not count separately from their
+// specialized municipalities (Wood Buffalo, Strathcona County).
+//
+// Footprint: StatCan's 2021 population-centre boundary file is the natural source, but its download
+// sits behind a browser security check that a build script cannot pass. Instead we use the 2021
+// dissemination areas (DAs) from the Alberta Census Boundaries package already used for the zones:
+// a DA holds roughly 400–700 people, so a DA of under DA_MAX_KM2 km² has ~270–470 people/km² or more,
+// close to StatCan's own population-centre rule (400/km²). Dense DAs are dissolved, and the
+// DAs inside each city's own 2021 boundary are dissolved, closed with a small buffer (fills the
+// gaps left by industrial land, parks and roads) and simplified.
+//
+// Arterials: OpenStreetMap trunk / primary / secondary roads (not motorways or links: the ring
+// roads and freeways are already in the highway network), clipped to the footprints, one line per
+// divided road, simplified to 40 m (under 2 px at the deepest zoom).
+const MAJOR_POP = 50_000;
+const MAJOR_USA = ['Fort McMurray', 'Sherwood Park'];
+const DA_MAX_KM2 = 1.5;
+const FP_CLOSE_M = 500;   // buffer distance used to close the footprint (m)
+const USA_RADIUS_KM = 12; // urban service areas: dense DAs of the parent municipality within this distance
+const TM = '+proj=tmerc +lon_0=-115 +k_0=0.9992 +x_0=500000 +datum=NAD83 +units=m'; // Alberta 10TM (metres)
+
+/** Unsigned area of a lon/lat ring in km² (local equirectangular; fine at city scale). */
+function ringKm2(ring) {
+  const k = Math.cos((ring[0][1] * Math.PI) / 180) * 111.32, kl = 110.57;
+  let a = 0;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) a += (ring[j][0] * k) * (ring[i][1] * kl) - (ring[i][0] * k) * (ring[j][1] * kl);
+  return Math.abs(a / 2);
+}
+function inPolygon(pt, poly) { let inside = false; for (const ring of poly) if (pointInRing(pt, ring)) inside = !inside; return inside; }
+
+async function buildCities(places) {
+  const major = places.filter((p) => (p.type === 'city' && (p.pop ?? 0) >= MAJOR_POP) || (p.type === 'urban service area' && MAJOR_USA.includes(p.name)));
+  log('major cities', major.map((p) => `${p.name} (${p.pop ?? 'n/a'})`).join(', '));
+  if (major.length !== 10) throw new Error(`expected 10 major cities, got ${major.length}`);
+
+  // 1. each city's own 2021 boundary (census subdivision); the urban service areas use their
+  //    specialized municipality, limited to USA_RADIUS_KM around the place's point
+  const csdOf = (p) => ({ 'Fort McMurray': 'Wood Buffalo', 'Sherwood Park': 'Strathcona County' })[p.name] ?? p.name;
+  const csdNames = new Set(major.map(csdOf));
+  const csdOut = await ms(`-i "${censusShp('AB_CSD_2021.shp')}" -filter "${JSON.stringify([...csdNames]).replace(/"/g, "'")}.includes(CSDNAME)" -proj wgs84 -o csd.json format=geojson geojson-type=FeatureCollection precision=0.0001`, {});
+  const csd = new Map(JSON.parse(csdOut['csd.json']).features.map((f) => [f.properties.CSDNAME, f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates]));
+  if (csd.size !== csdNames.size) throw new Error(`census subdivisions missing: ${[...csdNames].filter((n) => !csd.has(n)).join(', ')}`);
+  // 2. dense dissemination areas whose interior point lies in one of those boundaries
+  const daOut = await ms(`-i "${censusShp('AB_DA_2021.shp')}" -filter "LANDAREA < ${DA_MAX_KM2}" -proj wgs84 -each "ix=this.innerX, iy=this.innerY" -o da.json format=geojson geojson-type=FeatureCollection precision=0.00001`, {});
+  const das = [];
+  for (const f of JSON.parse(daOut['da.json']).features) {
+    const pt = [f.properties.ix, f.properties.iy];
+    const city = major.find((p) => csd.get(csdOf(p)).some((poly) => inPolygon(pt, poly)) &&
+      (csdOf(p) === p.name || haversine(pt, [p.lon, p.lat]) <= USA_RADIUS_KM));
+    if (city) das.push({ type: 'Feature', properties: { city: city.name }, geometry: f.geometry });
+  }
+  log('  dense DAs in major cities', das.length);
+  fs.writeFileSync(path.join(RAW, 'city-das.json'), JSON.stringify({ type: 'FeatureCollection', features: das }));
+  // 3. dissolve per city, close (buffer out, merging nearby blocks and filling enclosed gaps left by
+  //    industrial land, parks and roads), drop small holes and stray specks, simplify
+  const fpOut = await ms(`-i "${path.join(RAW, 'city-das.json')}" -proj "${TM}" -dissolve2 city -buffer ${FP_CLOSE_M} fill-gaps -dissolve2 city -simplify interval=60 -proj wgs84 -o fp.json format=geojson geojson-type=FeatureCollection precision=0.0002`, {});
+  const fp = JSON.parse(fpOut['fp.json']);
+  fs.writeFileSync(path.join(RAW, 'city-footprints.json'), JSON.stringify(fp));
+  // drop stray specks (< 1.5 km²) and small holes (< 3 km²); mapshaper's -filter-slivers / -filter-islands
+  // misread the buffered rings (they emptied Fort McMurray), so this is done here
+  for (const f of fp.features) {
+    if (!f.geometry) throw new Error(`empty footprint for ${f.properties.city}`);
+    const polys = (f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates)
+      .filter((poly) => ringKm2(poly[0]) >= 1.5)
+      .map((poly) => [poly[0], ...poly.slice(1).filter((r) => ringKm2(r) >= 3)]);
+    f.geometry = polys.length === 1 ? { type: 'Polygon', coordinates: polys[0] } : { type: 'MultiPolygon', coordinates: polys };
+    log('  footprint', f.properties.city, polys.length + ' part(s)', polys.reduce((t, poly) => t + ringKm2(poly[0]) - poly.slice(1).reduce((h, r) => h + ringKm2(r), 0), 0).toFixed(0) + ' km²');
+  }
+
+  // 4. arterials inside the footprints (one Overpass query over the footprints' bounding boxes)
+  const boxes = fp.features.map((f) => {
+    const c = (f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates).flat(2);
+    return [Math.min(...c.map((q) => q[1])), Math.min(...c.map((q) => q[0])), Math.max(...c.map((q) => q[1])), Math.max(...c.map((q) => q[0]))].map((v) => round(v, 3));
+  });
+  const q = `[out:json][timeout:300];(${boxes.map((b) => `way["highway"~"^(trunk|primary|secondary)$"](${b.join(',')});`).join('')});out geom qt;`;
+  const osm = await overpass(q, 'osm-city-arterials.json');
+  // divided roads are mapped as two one-way carriageways ~20 m apart, which halves nothing on screen but
+  // doubles the data: keep one of each pair (the one running east, or north, along its main axis)
+  const oneCarriageway = (e) => {
+    if (e.tags?.junction === 'roundabout' || e.tags?.junction === 'circular') return false;
+    if (e.tags?.oneway !== 'yes') return true;
+    const a = e.geometry[0], b = e.geometry[e.geometry.length - 1];
+    const dx = (b.lon - a.lon) * Math.cos((a.lat * Math.PI) / 180), dy = b.lat - a.lat;
+    return Math.abs(dx) >= Math.abs(dy) ? dx > 0 : dy > 0;
+  };
+  const lines = { type: 'FeatureCollection', features: osm.elements.filter((e) => e.type === 'way' && e.geometry?.length > 1 && oneCarriageway(e))
+    .map((e) => ({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: e.geometry.map((g) => [g.lon, g.lat]) } })) };
+  log('  arterial ways', lines.features.length);
+  fs.writeFileSync(path.join(RAW, 'city-arterials-raw.json'), JSON.stringify(lines));
+  const artOut = await ms(`-i "${path.join(RAW, 'city-arterials-raw.json')}" name=art -i "${path.join(RAW, 'city-footprints.json')}" name=fp -clip target=art fp -proj target=art "${TM}" -simplify target=art interval=40 -proj target=art wgs84 -o target=art art.json format=geojson geojson-type=FeatureCollection precision=0.0002`, {});
+  const art = JSON.parse(artOut['art.json']);
+  const artLines = art.features.flatMap((f) => (f.geometry?.type === 'LineString' ? [f.geometry.coordinates] : f.geometry?.coordinates ?? []));
+
+  const polys = fp.features.flatMap((f) => (f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates));
+  return {
+    cities: major.map((p) => p.name),
+    footprint: { type: 'MultiPolygon', coordinates: polys },
+    arterials: { type: 'MultiLineString', coordinates: joinWays(artLines) },
+  };
+}
+
+function writeCities(c) {
+  const file = path.join(OUT, 'cities.json');
+  fs.writeFileSync(file, JSON.stringify(c));
+  log('wrote', path.relative(ROOT, file), (fs.statSync(file).size / 1024).toFixed(0) + ' KB',
+    `(${c.footprint.coordinates.length} footprint polygons, ${c.arterials.coordinates.length} arterial lines)`);
+}
+
 // ---------------------------------------------------------------- highway facts (for explanations)
 let bcEdge = null; // vertices of the outline west of 114°W, used to detect routes ending at the BC border
 function isNearBC(pt) {
@@ -679,6 +796,13 @@ function spearman(xs, ys) {
 const NHS_CORE = new Set(['1', '2', '3', '4', '9', '15', '16', '28', '35', '43', '49', '63', '201', '216']);
 
 async function main() {
+  if (ONLY === 'cities') {
+    // rebuild only the major-city footprints / arterials from the committed places.json, so the
+    // answer data (places, highways, lakes) is not touched by newer OSM edits
+    const places = JSON.parse(fs.readFileSync(path.join(OUT, 'places.json'), 'utf8'));
+    writeCities(await buildCities(places));
+    return;
+  }
   const { clip, outline } = await buildOutline();
   fs.writeFileSync(path.join(RAW, 'clip-outline.json'), JSON.stringify(clip));
   const { landscape, subregions } = await buildLandscape();
@@ -789,6 +913,7 @@ async function main() {
   write('lakes.json', lakesOut);
   write('zones.json', zones);
   write('landscape.json', landscape);
+  writeCities(await buildCities(places));
   const report = {
     built: new Date().toISOString(),
     counts: { places: places.length, highways: hwOut.length, lakes: lakesOut.length },

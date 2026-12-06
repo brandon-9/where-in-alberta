@@ -13,7 +13,7 @@ import { explainHighway, seriesLabel } from './highwayInfo';
 import { loadProgress, saveProgress, resetProgress, storageAvailable, type Progress } from './storage';
 import { distanceTo, fixWinding, haversine } from './geo';
 import { geoPath, geoTransverseMercator } from 'd3-geo';
-import type { Geometry, MultiLineString } from 'geojson';
+import type { Geometry, MultiLineString, MultiPolygon } from 'geojson';
 import { blip, buzz, countUp, esc, fmtKm, h, shieldSVG } from './ui';
 
 // ---------------------------------------------------------------- state
@@ -54,6 +54,14 @@ const map = new MapView(mapHost, outlineFC);
   const dots = new Map<number, LonLat[]>();
   for (const p of places) { if (!dots.has(p.tier)) dots.set(p.tier, []); dots.get(p.tier)!.push([p.lon, p.lat]); }
   map.setBase({ type: 'MultiPolygon', coordinates: lakes.flatMap((l) => l.geometry.type === 'Polygon' ? [l.geometry.coordinates] : l.geometry.coordinates) }, dots);
+  // major-city footprints + arterials (item 37): not needed to play, so loaded as a separate chunk
+  if (params.get('cities') !== '0') { // ?cities=0 turns them off (for A/B frame-time checks)
+    import('./data/cities.json').then(({ default: c }) => {
+      const footprint = c.footprint as unknown as MultiPolygon;
+      fixWinding(footprint);
+      map.setCities(footprint, c.arterials as unknown as MultiLineString);
+    }).catch(() => { /* context layer only: the game works without it */ });
+  }
   if (LABELS) {
     map.setCityLabels(labelPlaces.map((p) => ({ name: p.name, at: [p.lon, p.lat], tier: p.tier, pop: p.pop || 0 })));
     map.setLabelAvoid([hud, zoomCtl]); // no names under the score / progress dots or the zoom buttons

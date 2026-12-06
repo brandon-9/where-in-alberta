@@ -537,6 +537,89 @@ ones for the owner's phone.
 - **Not tested on an iPhone.** The review's recommended device check still stands: Safari Web
   Inspector → Timelines, pinch after Next and after a lake reveal.
 
+## Town dots and major cities (owner item 37)
+
+The owner found the town dots hard to tell from the tree, peak and stipple marks once the terrain
+layer was in. They also asked for the biggest cities to look like real cities.
+
+**Town dots (`src/basemap.ts`):**
+- **New shape language:** a dark teal-ink core (`rgb(22, 63, 75)`) inside a cream halo. Nothing in
+  the terrain is dark or ringed, so dots read as settlements on green forest, grey mountains, Shield
+  stipple and plain prairie alike.
+- **Size per tier** (core diameter + halo):
+
+  | Tier | Shown from | Before | After |
+  |---|---|---|---|
+  | 1 (cities, towns 9,000+) | always | 6 px grey disc, 55% | **8 px ink ring with a cream centre** + 1.5 px halo |
+  | 2 (towns) | 1.8× | 3.8 px, 50% | 6 px + 1.3 px halo, 90% ink |
+  | 3 (villages) | 3× | 3 px, 45% | 4.2 px + 1.1 px halo, 78% ink |
+  | 4 (hamlets) | 5× | 2.4 px, 40% | 3.4 px + 1 px halo, 70% ink |
+
+- **Tree and peak marks** are a touch quieter (alpha 0.5 → 0.44). They are otherwise unchanged.
+- **Rules kept:**
+  - Every dot of a tier is identical. Each tier is three batched fills (all halos, all cores, then
+    the city centres), still in the base canvas, once per settled view.
+  - Dots stay non-interactive, and there is no new per-frame work.
+- **City labels:** `labels.ts` `DOT_R` now uses the new outer radius (tier 1: 5.5 px, tier 2:
+  4.3 px), so labels keep clear of the bigger dots (screenshot e-lake-labels-z4).
+- **Reveals:** the canola answer marker and the coral pin still sit clearly on top (i-, j- and
+  l-reveal screenshots).
+
+**Major cities (`src/data/cities.json`, built by `npm run build:data -- --only=cities`):**
+- **Rule:** 2025 Municipal Affairs population ≥ 50,000 gives Calgary, Edmonton, Lethbridge, Red Deer,
+  Airdrie, St. Albert, Grande Prairie and Medicine Hat. That is a natural break: Medicine Hat 63k,
+  then Spruce Grove 39k.
+  - Plus Fort McMurray and Sherwood Park. Municipal Affairs doesn't count these urban service areas
+    separately, so they have no population in the data and are included by name.
+- **Footprint:** a warm "town block" tint over the landscape, painted under lakes, roads and dots.
+  The tier-1 dot stays on top, so every tier-1 place still looks the same.
+- **Arterials:** OSM trunk/primary/secondary roads, clipped to the footprints. They are thin and
+  quieter than the highways, and appear from 3×.
+- **Source substitution:** the footprint is **not** StatCan's population-centre file. Its download is
+  behind a browser security check. It is a density proxy from the 2021 dissemination areas in the
+  GeoDiscover census package (DAs under 1.5 km² inside each city's own boundary, closed with a
+  500 m buffer). DATA_SOURCES.md has the method and its limits: industrial land and big parks show
+  as gaps, and edges are blocky.
+- **Province view:** the footprints are physically only a few pixels there (Calgary is about 10 px),
+  so the city ring carries it. Footprints read from about 2× (d-province-z2), and arterials from 3×.
+- **Bundle:** the main chunk went from 841.3 KB to 843.8 KB (229.7 → 230.7 KB gzipped). The city
+  layer is a separate chunk, `cities-*.js`, 206 KB (41.5 KB gzipped), loaded with a dynamic
+  `import()` after start-up. The game works without it, and `?cities=0` turns it off.
+
+**Checks (390 × 844):**
+- `npm run build` passes.
+- **`scripts/qa-layout.mjs`:** 320 checks, 0 failing (WebKit + Chromium, all sizes, 100/120/150 % text).
+- **`scripts/perf-zoom.mjs`** at 6× CPU, before (ebc3e5a) and after, run twice each in the same session:
+
+  | Build | Headless (software canvas) median / p95 / frames > 50 ms | GPU canvas median / p95 / max / frames > 50 ms |
+  |---|---|---|
+  | before | 16.7 / 116.6 / 14 (terrain on) | 16.7 / 16.7 / 16.8 / 0 |
+  | after | 16.7 / 133.4 / 14 (terrain on) | 16.7 / 16.7–16.8 / 16.8 / 0 |
+
+  - Headless Chromium uploads each canvas repaint in software (see the item 34 notes), so its long
+    frames are the same before and after.
+  - The GPU run is a copy of the script that launches Chromium with
+    `--use-angle=metal --enable-gpu --ignore-gpu-blocklist`.
+- **Repaint time** (`data-paint-ms`, GPU canvas, 6× CPU), zoomed on Edmonton at 8×, Calgary at 20×
+  and Edmonton at 40×: median 0.1–0.2 ms, max 0.6–1.5 ms. Before: 0.1–0.2 / 1.3–1.7 ms.
+- **Live site** (<https://brandon-9.github.io/where-in-alberta/>, current `main`, 390 × 844): one
+  full 10-question mix round played by taps. 6 requests, no HTTP 404 (nothing ≥ 400, no failed
+  requests), and no console or page errors.
+
+**Screenshots (390 px, `screenshots/item37/before/` and `after/`, same names):**
+- Boreal forest: a-boreal-athabasca-z5, a-boreal-slavelake-z3
+- Foothills: b-foothills-rmh-z5
+- Rockies, Banff/Canmore: c-rockies-banff-z6
+- Whole province: d-province, d-province-z2
+- Lake question labels: e-lake-labels-province, e-lake-labels-z4
+- Highway question labels: f-highway-labels-z3
+- Shield: g-shield-z4
+- Parkland: h-parkland-z5
+- Reveals: i-reveal-calmar, j-reveal-reddeer, l-reveal-calgary (the answer is a footprint city)
+- Cities: k-edmonton-z8, k-edmonton-z20, k-calgary-z8, k-calgary-z20, k-reddeer-z25,
+  k-grandeprairie-z25
+- Live site: `screenshots/item37/live/`
+
 ## Screenshots
 
 **390 px wide (phone):**

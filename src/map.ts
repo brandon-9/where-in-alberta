@@ -149,6 +149,16 @@ export class MapView {
     this.base.setLayer('roadCore', core);
   }
 
+  /**
+   * Major cities (item 37): built-up footprints (soft urban tint) and, inside them only, arterial
+   * roads from 3×. Unlabelled; painted into the base canvas under the roads and town dots, so every
+   * city still has its usual tier-1 dot on top.
+   */
+  setCities(footprint: MultiPolygon, arterials: MultiLineString) {
+    this.base.setLayer('urban', footprint);
+    this.base.setLayer('arterial', arterials);
+  }
+
   /** City/town name labels (see labels.ts); shown only through showCityLabels. */
   setCityLabels(places: LabelPlace[]) {
     this.labels = new CityLabels(this.zoomed, this.revealGroup, places, this.outline);
