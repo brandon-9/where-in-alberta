@@ -580,6 +580,10 @@ layer was in. They also asked for the biggest cities to look like real cities.
   GeoDiscover census package (DAs under 1.5 km² inside each city's own boundary, closed with a
   500 m buffer). DATA_SOURCES.md has the method and its limits: industrial land and big parks show
   as gaps, and edges are blocky.
+- **Giveaway trade-off (owner's call):** a footprint marks a place as one of the 10 biggest cities.
+  On a "Where is Red Deer / Airdrie / Medicine Hat?" question, the candidates shrink from about 40
+  identical tier-1 rings to 10 footprints, and from 2× up a footprint's size hints at which city it
+  is. The answer still has no mark of its own: every city in the rule gets one.
 - **Province view:** the footprints are physically only a few pixels there (Calgary is about 10 px),
   so the city ring carries it. Footprints read from about 2× (d-province-z2), and arterials from 3×.
 - **Bundle:** the main chunk went from 841.3 KB to 843.8 KB (229.7 → 230.7 KB gzipped). The city
@@ -589,22 +593,35 @@ layer was in. They also asked for the biggest cities to look like real cities.
 **Checks (390 × 844):**
 - `npm run build` passes.
 - **`scripts/qa-layout.mjs`:** 320 checks, 0 failing (WebKit + Chromium, all sizes, 100/120/150 % text).
-- **`scripts/perf-zoom.mjs`** at 6× CPU, before (ebc3e5a) and after, run twice each in the same session:
+- **`scripts/perf-zoom.mjs`** at 6× CPU, before (ebc3e5a) and after, all in the same session.
+  Each cell is median / p95 / max ms and the number of frames over 50 ms, for terrain on;
+  terrain-off p95 is in brackets.
 
-  | Build | Headless (software canvas) median / p95 / frames > 50 ms | GPU canvas median / p95 / max / frames > 50 ms |
+  | Build | Headless Chromium (software canvas), 3 runs | GPU canvas, 2 runs |
   |---|---|---|
-  | before | 16.7 / 116.6 / 14 (terrain on) | 16.7 / 16.7 / 16.8 / 0 |
-  | after | 16.7 / 133.4 / 14 (terrain on) | 16.7 / 16.7–16.8 / 16.8 / 0 |
+  | before | 16.7 / 116.7–133.3 / 167–183 / 14 (66.7–83.4) | 16.7 / 16.7 / 16.8 / 0 |
+  | after, `?cities=0` | 16.7 / 116.7 / 183 / 14 (83.3) | — |
+  | after | 16.7 / 150.0 / 183 / 14 (100.0) | 16.7 / 16.7–16.8 / 16.8 / 0 |
 
-  - Headless Chromium uploads each canvas repaint in software (see the item 34 notes), so its long
-    frames are the same before and after.
-  - The GPU run is a copy of the script that launches Chromium with
+  - **With a GPU canvas** (what Safari uses on iOS) nothing changes: every frame is at 16.7–16.8 ms.
+    This run is a copy of the script that launches Chromium with
     `--use-angle=metal --enable-gpu --ignore-gpu-blocklist`.
+  - **Headless Chromium** rasterises and uploads each canvas repaint in software on the throttled
+    main thread (see the item 34 notes). There, the new dots alone are at noise level: `?cities=0`
+    matches the before build. The city footprints and arterials add to those software repaint frames:
+    p95 rises from 116.7 to 150 ms. The number of frames over 50 ms and the worst frame stay the
+    same.
 - **Repaint time** (`data-paint-ms`, GPU canvas, 6× CPU), zoomed on Edmonton at 8×, Calgary at 20×
   and Edmonton at 40×: median 0.1–0.2 ms, max 0.6–1.5 ms. Before: 0.1–0.2 / 1.3–1.7 ms.
 - **Live site** (<https://brandon-9.github.io/where-in-alberta/>, current `main`, 390 × 844): one
   full 10-question mix round played by taps. 6 requests, no HTTP 404 (nothing ≥ 400, no failed
   requests), and no console or page errors.
+- **New build from a Pages-style sub-path** (`dist/` served at `/where-in-alberta/`): one full mix
+  round by taps, including Medicine Hat, Fort McMurray and Edmonton questions.
+  - `assets/cities-*.js` loads with 200. There are 7 requests, none ≥ 400, and no console or page
+    errors.
+  - In that round, Fort McMurray's answer label ran under the zoom buttons. This is the known
+    open point about northern reveal framing (below); this change doesn't affect it.
 
 **Screenshots (390 px, `screenshots/item37/before/` and `after/`, same names):**
 - Boreal forest: a-boreal-athabasca-z5, a-boreal-slavelake-z3
@@ -618,7 +635,7 @@ layer was in. They also asked for the biggest cities to look like real cities.
 - Reveals: i-reveal-calmar, j-reveal-reddeer, l-reveal-calgary (the answer is a footprint city)
 - Cities: k-edmonton-z8, k-edmonton-z20, k-calgary-z8, k-calgary-z20, k-reddeer-z25,
   k-grandeprairie-z25
-- Live site: `screenshots/item37/live/`
+- Live site: `screenshots/item37/live/`; new build from the sub-path: `screenshots/item37/subpath/`
 
 ## Screenshots
 
