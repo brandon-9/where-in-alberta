@@ -43,6 +43,18 @@ const ROAD_MINOR: Stroke = { color: 'rgba(201, 178, 138, 0.32)', w: 0.8, cap: 'r
 const URBAN_FILL = 'rgba(226, 196, 172, 0.9)', URBAN_EDGE: Stroke = { color: 'rgba(170, 124, 96, 0.5)', w: 0.8 };
 const ARTERIAL: Stroke = { color: 'rgba(160, 116, 88, 0.45)', w: 0.7, cap: 'round' };
 const DETAIL_K = [8, 16]; // zoom factors of paint levels 4 and 5
+// The urban layers are split into grid cells (Path2D + bounds each, built once per layout), and a
+// repaint fills / strokes only the cells that overlap the canvas: zoomed in on one town, the other
+// 127 towns' outlines and streets are not rasterised at all (that cost shows on a software canvas).
+type CellLayer = 'urban1' | 'urban2' | 'artMajor' | 'artT1' | 'artT2';
+const CELL_LAYERS: readonly Layer[] = ['urban1', 'urban2', 'artMajor', 'artT1', 'artT2'];
+const CELL = 24; // map units (≈ px at 1×, ~40 km)
+// Each cell also has coarser copies (points closer than COARSE_PX on screen at that zoom merged),
+// used below the zoom they were made for: Calgary's outline is thousands of vertices but only ~25 px
+// wide at 1×, and on a software canvas every vertex costs raster time.
+interface Cell { lods: { belowK: number; p: Path2D }[]; p: Path2D; x0: number; y0: number; x1: number; y1: number }
+const COARSE_PX = 1.5;
+const LODS: Record<CellLayer, number[]> = { urban1: [3, 8], urban2: [3, 8], artMajor: [8], artT1: [16], artT2: [] };
 const ZONE_DIM = 'rgba(159, 180, 180, 0.55)';
 const ZONE_EDGE: Stroke = { color: 'rgba(16, 38, 46, 0.7)', w: 2, dash: [2, 5], cap: 'round' };
 // Town dots (item 37): a dark teal-ink core inside a cream halo, so settlements read apart from the
@@ -70,6 +82,7 @@ export class BaseMap {
   private ctx: CanvasRenderingContext2D;
   private geoms = new Map<Layer, Geometry | object>();
   private paths = new Map<Layer, Path2D>();
+  private cells = new Map<CellLayer, Cell[]>();
   private outlineP: Path2D | null = null;
   private dotSets: { tier: number; pts: LonLat[]; xy: [number, number][] }[] = [];
   private landscape: Landscape | null = null;
@@ -114,6 +127,44 @@ export class BaseMap {
   }
   private projectLayer(layer: Layer) {
     const g = this.geoms.get(layer);
+    if (CELL_LAYERS.includes(layer)) {
+      this.cells.delete(layer as CellLayer);
+      if (!g) return;
+      // geometry is small-scale (towns), so points are projected directly (no resampling needed)
+      const geo = g as { type: string; coordinates: number[][][] | number[][][][] };
+      const rings = (part: number[][][] | number[][]) => (geo.type === 'MultiPolygon' ? (part as number[][][]) : [part as number[][]]);
+      const closed = geo.type === 'MultiPolygon', lods = LODS[layer as CellLayer];
+      const byCell = new Map<string, { full: string[]; coarse: string[][]; x0: number; y0: number; x1: number; y1: number }>();
+      const d = (q: number[][]) => 'M' + q.map(([x, y]) => `${x.toFixed(2)},${y.toFixed(2)}`).join('L') + (closed ? 'Z' : '');
+      for (const part of geo.coordinates) {
+        let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+        const full: string[] = [], coarse: string[][] = lods.map(() => []);
+        for (const ring of rings(part)) {
+          const pts = ring.map((p) => this.projection(p as LonLat)!).filter(Boolean);
+          if (pts.length < 2) continue;
+          for (const [x, y] of pts) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+          full.push(d(pts));
+          lods.forEach((kc, li) => {
+            const tol = COARSE_PX / kc, kept = [pts[0]];
+            for (let i = 1; i < pts.length - 1; i++) {
+              const [lx, ly] = kept[kept.length - 1];
+              if (Math.abs(pts[i][0] - lx) + Math.abs(pts[i][1] - ly) >= tol) kept.push(pts[i]);
+            }
+            kept.push(pts[pts.length - 1]);
+            coarse[li].push(d(closed && kept.length < 4 ? pts : kept));
+          });
+        }
+        if (!full.length) continue;
+        const key = `${Math.floor((x0 + x1) / 2 / CELL)},${Math.floor((y0 + y1) / 2 / CELL)}`;
+        const c = byCell.get(key);
+        if (!c) byCell.set(key, { full, coarse, x0, y0, x1, y1 });
+        else { c.full.push(...full); coarse.forEach((cs, li) => c.coarse[li].push(...cs)); c.x0 = Math.min(c.x0, x0); c.y0 = Math.min(c.y0, y0); c.x1 = Math.max(c.x1, x1); c.y1 = Math.max(c.y1, y1); }
+      }
+      this.cells.set(layer as CellLayer, [...byCell.values()].map((c) => ({
+        p: new Path2D(c.full.join('')), lods: lods.map((belowK, li) => ({ belowK, p: new Path2D(c.coarse[li].join('')) })), x0: c.x0, y0: c.y0, x1: c.x1, y1: c.y1,
+      })));
+      return;
+    }
     if (g) this.paths.set(layer, new Path2D(geoPath(this.projection)(g as never) || ''));
     else this.paths.delete(layer);
   }
@@ -201,15 +252,19 @@ export class BaseMap {
     this.landscape?.paint(c, dpr, k);
     stroke(this.paths.get('graticule'), GRATICULE);
     stroke(this.paths.get('meridians'), MERIDIAN);
+    // the canvas's extent in map units, for the urban cells
+    const vx0 = (-mx - t.x) / k, vy0 = (-my - t.y) / k, vx1 = (w + mx - t.x) / k, vy1 = (h + my - t.y) / k;
+    const visible = (layer: CellLayer) => (this.cells.get(layer) ?? []).filter((q) => q.x1 >= vx0 && q.x0 <= vx1 && q.y1 >= vy0 && q.y0 <= vy1)
+      .map((q) => q.lods.find((l) => k < l.belowK)?.p ?? q.p);
     for (const [layer, min] of [['urban1', 0], ['urban2', 1]] as const) {
-      const urban = this.paths.get(layer);
-      if (urban && zl >= min) { c.fillStyle = URBAN_FILL; c.fill(urban); stroke(urban, URBAN_EDGE); }
+      if (zl < min) continue;
+      for (const p of visible(layer)) { c.fillStyle = URBAN_FILL; c.fill(p); stroke(p, URBAN_EDGE); }
     }
     const lakes = this.paths.get('lakes');
     if (lakes) { c.fillStyle = LAKE_FILL; c.fill(lakes); stroke(lakes, LAKE_LINE); }
-    if (zl >= 2) stroke(this.paths.get('artMajor'), ARTERIAL);
-    if (zl >= 4) stroke(this.paths.get('artT1'), ARTERIAL);
-    if (zl >= 5) stroke(this.paths.get('artT2'), ARTERIAL);
+    for (const [layer, min] of [['artMajor', 2], ['artT1', 4], ['artT2', 5]] as const) {
+      if (zl >= min) for (const p of visible(layer)) stroke(p, ARTERIAL);
+    }
     if (zl >= 1) stroke(this.paths.get('roadMinor'), ROAD_MINOR);
     stroke(this.paths.get('roadCore'), zl >= 1 ? ROAD_CORE_ZOOMED : ROAD_CORE);
     // town dots: constant screen size, drawn in screen space, skipping those outside the canvas.

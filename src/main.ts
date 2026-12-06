@@ -57,10 +57,18 @@ const map = new MapView(mapHost, outlineFC);
   // city and town footprints + arterials (item 37): not needed to play, so loaded as a separate chunk
   if (params.get('cities') !== '0') { // ?cities=0 turns them off (for A/B frame-time checks)
     import('./data/cities.json').then(({ default: c }) => {
-      const fp = c.footprint as unknown as { t1: MultiPolygon; t2: MultiPolygon };
+      // each line / ring is [x0, y0, dx1, dy1, ...] in units of c.q degrees (see writeCities in build-data.mjs)
+      const dec = (a: number[]) => {
+        const pts: number[][] = [];
+        for (let i = 0, x = 0, y = 0; i < a.length; i += 2) { x += a[i]; y += a[i + 1]; pts.push([x * c.q, y * c.q]); }
+        return pts;
+      };
+      const polys = (ps: number[][][]): MultiPolygon => ({ type: 'MultiPolygon', coordinates: ps.map((p) => p.map(dec)) });
+      const lines = (ls: number[][]): MultiLineString => ({ type: 'MultiLineString', coordinates: ls.map(dec) });
+      const fp = { t1: polys(c.footprint.t1), t2: polys(c.footprint.t2) };
       fixWinding(fp.t1);
       fixWinding(fp.t2);
-      map.setCities(fp, c.arterials as unknown as { major: MultiLineString; t1: MultiLineString; t2: MultiLineString });
+      map.setCities(fp, { major: lines(c.arterials.major), t1: lines(c.arterials.t1), t2: lines(c.arterials.t2) });
     }).catch(() => { /* context layer only: the game works without it */ });
   }
   if (LABELS) {

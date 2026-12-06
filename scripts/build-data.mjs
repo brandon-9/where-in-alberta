@@ -630,19 +630,21 @@ function zonesOfLines(lines, inZone, step = 1) {
 // Cities and towns get their built-up footprint (a soft urban tint) and, inside it only, their
 // arterial roads, so they read as settlements of their real size rather than bigger dots.
 //
-// Which places: every tier-1 and tier-2 place that is a municipality with an urban core: the 19
-// cities, the 105 towns' tier-1/2 members (all 105 towns: tier 1 is 9,000+, tier 2 the rest), the
-// specialized municipalities Crowsnest Pass and Jasper, and the urban service areas Fort McMurray
-// and Sherwood Park. Following the game's tiers (not a population line inside a tier) keeps every
-// dot of a tier alike: either all of a tier's places have a footprint or none do.
+// Which places (128): every tier-1 and tier-2 place, i.e. the 19 cities, all 105 towns (tier 1 is
+// towns of 9,000+, tier 2 the rest, down to 495 people), the specialized municipalities Crowsnest
+// Pass and Jasper, and the urban service areas Fort McMurray and Sherwood Park. Following the game's
+// tiers (not a population line inside a tier) keeps every dot of a tier alike: all of a tier's
+// places have a footprint, so a footprint says nothing a dot doesn't. The ten "major" cities
+// (MAJOR_POP and the two urban service areas) only differ in when their arterials appear.
 //
 // Footprint, from OpenStreetMap: landuse = residential / commercial / retail / industrial polygons,
 // plus residential streets buffered by STREET_BUF_M (landuse is thinly mapped in some towns; the
 // streets are mapped everywhere), dissolved, closed (buffered out and back in by CLOSE_M, which
 // joins the blocks across roads and small parks without growing the outer edge), clipped to the
 // place's own municipal boundary (2021 census subdivision, Alberta Census Boundaries), stripped of
-// specks and small holes and simplified. Urban service areas and specialized municipalities (whose
-// boundaries are mostly rural) are also limited to RADIUS_KM around the place's point.
+// specks and small holes and simplified. Places whose municipality is mostly rural are limited to
+// RADIUS_KM around the place's point, and the two urban service areas also to their dense census
+// dissemination areas (their acreage subdivisions have residential streets too).
 //
 // Arterials: OpenStreetMap trunk / primary / secondary roads inside the footprint (not motorways or
 // links: the ring roads and freeways are in the highway network); in towns whose primary and
@@ -816,13 +818,28 @@ async function buildCities(places) {
   };
 }
 
+// cities.json is written compactly: every line or ring is one flat array of integers in units of
+// CITY_Q degrees (the build's precision), the first point absolute and the rest as differences from
+// the previous one ([x0, y0, dx1, dy1, ...]); src/main.ts decodes it. Same geometry, a third of the bytes.
+const CITY_Q = 0.0003;
 function writeCities(c) {
+  const enc = (pts) => {
+    const out = [];
+    let px = 0, py = 0;
+    for (const [lon, lat] of pts) { const x = Math.round(lon / CITY_Q), y = Math.round(lat / CITY_Q); out.push(x - px, y - py); px = x; py = y; }
+    return out;
+  };
   const file = path.join(OUT, 'cities.json');
-  fs.writeFileSync(file, JSON.stringify(c));
+  const data = {
+    places: c.places, q: CITY_Q,
+    footprint: Object.fromEntries(Object.entries(c.footprint).map(([k, g]) => [k, g.coordinates.map((poly) => poly.map(enc))])),
+    arterials: Object.fromEntries(Object.entries(c.arterials).map(([k, g]) => [k, g.coordinates.map(enc)])),
+  };
+  fs.writeFileSync(file, JSON.stringify(data));
   const n = (g) => g.coordinates.length;
   log('wrote', path.relative(ROOT, file), (fs.statSync(file).size / 1024).toFixed(0) + ' KB',
     `(${c.places.length} places; footprint polygons t1 ${n(c.footprint.t1)}, t2 ${n(c.footprint.t2)}; arterial lines major ${n(c.arterials.major)}, t1 ${n(c.arterials.t1)}, t2 ${n(c.arterials.t2)})`);
-  for (const [k, v] of Object.entries({ ...c.footprint, ...Object.fromEntries(Object.entries(c.arterials).map(([a, b]) => ['art-' + a, b])) }))
+  for (const [k, v] of Object.entries({ ...data.footprint, ...Object.fromEntries(Object.entries(data.arterials).map(([a, b]) => ['art-' + a, b])) }))
     log(`  ${k}: ${(JSON.stringify(v).length / 1024).toFixed(0)} KB`);
 }
 

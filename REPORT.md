@@ -637,6 +637,103 @@ layer was in. They also asked for the biggest cities to look like real cities.
   k-grandeprairie-z25
 - Live site: `screenshots/item37/live/`; new build from the sub-path: `screenshots/item37/subpath/`
 
+## Footprints for every city and town (owner item 37b)
+
+All 128 tier-1 and tier-2 places now get a built-up footprint and arterials. The ten major cities
+were redone the same way, so all footprints match. Details and sources are in DATA_SOURCES.md,
+"Cities and towns: footprints and arterials".
+
+- **Cutoff: the game's tiers, not a population line.** That is all 19 cities, all 105 towns, Crowsnest
+  Pass, Jasper, Fort McMurray and Sherwood Park: 128 places.
+  - Tier 1 (33 places) is the cities, the urban service areas and towns of 9,000+. Tier 2 (95) is
+    every other town plus the two specialized municipalities, down to Rainbow Lake (495 people).
+  - This goes further than "about 5,000+" (that would be 52 places) and further than 2,500+. A line
+    inside tier 2 would make a footprint mean "one of the bigger tier-2 towns", the same giveaway
+    item 37 had with the ten majors.
+  - It is cheap: tier-2 footprints are 32 KB of the 173 KB file. On a "Where is Red Deer?" question
+    every tier-1 ring now has a footprint, so the old "10 shapes among about 40 rings" hint is gone.
+- **Footprint method:** OSM land use (residential, commercial, retail, industrial) plus residential
+  streets buffered by 60 m.
+  - Dissolved, then closed symmetrically (out 150 m, back in 150 m), so towns are their real size
+    and not blobs.
+  - Clipped to the 2021 municipal boundary, with specks and small holes removed.
+  - It follows the real built-up edge, including industrial districts, which the census method left
+    as gaps (east Calgary, south-east Edmonton). Small towns come out at 1–3 km², about 1 km² per
+    1,000 people.
+  - The ten majors use the same method now. Edmonton's edges, the river valley and the area inside
+    the Anthony Henday are much closer to reality. Calgary grows from 425 to 493 km², because it now
+    includes its industrial land.
+- **Footprints appear with their tier's dots:** tier 1 always, tier 2 from 1.8×. Below about 5× a
+  small town's footprint sits mostly under its dot, so towns look small, as they are.
+- **Arterials:** trunk/primary/secondary inside each footprint. Tertiary is added in 74 small places
+  where primary and secondary add up to under 3 km (there, primary is usually just the highway
+  through).
+  - They show from 3× in the ten majors (unchanged), from 8× in the other tier-1 places and from
+    16× in tier-2 towns.
+  - Same thin, quiet style as before, under the highways and dots.
+- **Kept:** base canvas only, no per-frame work, lazy-loaded chunk, every dot of a tier identical.
+  Labels on lake and highway questions stay readable (e-lake-labels-z4, f-highway-labels-z3).
+  Reveals work, including when the answer is a footprint town (i-reveal-okotoks, i-reveal-camrose).
+- **Painting changes (`basemap.ts`)**, all built once per layout, not per frame:
+  - The urban layers are split into about 40 km grid cells, and a repaint draws only the cells on
+    the canvas.
+  - Each cell also has decimated copies, used below 3× and 8×. Calgary's outline has thousands of
+    vertices but is only about 25 px wide at 1×.
+  - Two paint levels (8× and 16×) were added to the freshness check, so crossing them repaints.
+- **Overpass:** the 13 downloads came through with retries, before the coordinator's Geofabrik
+  suggestion arrived. They are cached in `data-raw/`, so a rebuild needs no network, and two rebuilds
+  gave byte-identical `cities.json`.
+
+**Bundle (vs 2fbfca5):**
+- The main chunk went from 843.8 to 845.8 KB (230.7 → 231.5 KB gzipped): the decoder and the
+  cell / level-of-detail painting.
+- The lazy `cities-*.js` chunk went from 206.2 KB to 177.4 KB, but from 41.5 to **55.1 KB gzipped**:
+  12× the places for a third more bytes. Coordinates are now delta-encoded integers. Plain GeoJSON
+  was 620 KB (131 KB gzipped).
+
+**Checks (390 × 844):**
+- `npm run build` passes.
+- **`scripts/qa-layout.mjs`:** 320 checks, 0 failing.
+- **`scripts/perf-zoom.mjs`** at 6× CPU. 2fbfca5 (built from `git archive` in the scratchpad) and
+  this build ran alternately in one session. There are two zoom runs: the script's own run from the
+  province view, and the same run started over Edmonton at 4× (`&view=53.53,-113.5,4`). Each cell is
+  median / p95 / max ms and the number of frames over 50 ms, for terrain on; terrain-off p95 is in
+  brackets.
+
+  | Build | Software canvas, province zoom, 3 runs | Software canvas, Edmonton zoom, 3 runs | GPU canvas, both zooms |
+  |---|---|---|---|
+  | 2fbfca5 | 16.7 / 133.3–149.9 / 167–200 / 14 (83.4–100) | 16.7 / 116.6–116.7 / 150 / 14 (66.7–83.3) | 16.7 / 16.7–16.8 / 16.8 / 0 |
+  | this build | 16.7 / 149.9 / 183–200 / 14 (100.0–100.1) | 16.7 / 133.3 / 150–167 / 14 (83.3–83.4) | 16.7 / 16.7–16.8 / 16.8 / 0 |
+
+  - **GPU canvas** (what iOS Safari uses): no change. Every frame takes 16.7–16.8 ms, with none
+    over 50 ms.
+  - **Software canvas: a small regression.** The same 14 repaint frames go over 50 ms. Each one is
+    up to one frame (16.7 ms) slower, so p95 rises by 0–17 ms.
+  - Timing single repaint frames at fixed zooms (worst frame, median of 8, 2fbfca5 → this build):
+    - over central Alberta: 1.5× 150 → 167 ms, 2.5× 183 → 200, 4× 150 → 150, 6× 133 → 133,
+      10× 117 → 133;
+    - over Edmonton at 20×: 117–133 → 133.
+  - Before the grid cells and decimated copies, the same runs were 33–50 ms worse (province p95
+    167–183 ms). With the city layer off (`?cities=0`), this build matches 2fbfca5.
+
+**Screenshots (390 px, `screenshots/item37b/before/` = 2fbfca5 and `after/`, same names):**
+- Okotoks / High River: m-okotoks-highriver-z10, m-okotoks-z25, m-highriver-z30
+- Leduc / Beaumont / Nisku: n-leduc-beaumont-nisku-z10, n-leduc-beaumont-nisku-z20
+  - Nisku is an industrial park in Leduc County, not a municipality, so it has no footprint (the
+    blank between Leduc and Edmonton).
+- Camrose: o-camrose-z8, o-camrose-z20
+- Canmore (and Banff): p-canmore-z20, p-canmore-banff-z8
+- Lloydminster: q-lloydminster-z8, q-lloydminster-z20 (Alberta side only; the map is clipped at the
+  border)
+- Edmonton and Calgary redone: r-edmonton-z8, r-edmonton-z20, r-calgary-z8, r-calgary-z20
+- Sherwood Park / Fort Saskatchewan: s-sherwoodpark-fortsask-z10
+- Province and regions: t-province, t-edmonton-region-z3, t-calgary-region-z5
+- Small towns at depth: u-town-whitecourt-z30, u-town-threehills-z40
+- after/ only:
+  - reveals: i-reveal-okotoks, i-reveal-camrose, i-reveal-calmar, j-reveal-reddeer,
+    l-reveal-calgary;
+  - labels: e-lake-labels-z4, f-highway-labels-z3.
+
 ## Screenshots
 
 **390 px wide (phone):**

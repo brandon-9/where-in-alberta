@@ -15,11 +15,11 @@ report [`scripts/spot-check.txt`](scripts/spot-check.txt).
 | `lakes.json` | Lake and reservoir polygons (`natural=water`) | **OpenStreetMap** via the Overpass API | © OpenStreetMap contributors, ODbL 1.0 |
 | `outline.json`, `zones.json` | Provincial outline (union of all economic regions) and practice regions | **Alberta Census Boundaries – Current** (Statistics Canada 2021 Census economic regions, republished by GeoDiscover Alberta): <https://open.alberta.ca/opendata/1e35d18f-cfa1-4bfe-b3ef-6ac8e18960e1>, SHP package <https://extranet.gov.ab.ca/srd/geodiscover/srd_pub/boundaries/census/Alberta_Census_Boundaries_SHP.zip> | Open Government Licence – Alberta |
 | `landscape.json` | Natural regions drawn as the map's landscape tints and textures | **Natural Regions and Subregions of Alberta** (Natural Regions Committee 2006; Government of Alberta), the ESRI REST resource listed on open.alberta.ca dataset [ee40ba5f-5bbb-431e-86b9-63a818e0c8d3](https://open.alberta.ca/opendata/ee40ba5f-5bbb-431e-86b9-63a818e0c8d3): `geospatial.alberta.ca/titan/rest/services/biota/natural_subregions_alberta_2005/FeatureServer/0` | Open Government Licence – Alberta |
-| `cities.json` | Built-up footprints of the 10 major cities (a soft urban tint) | **Alberta Census Boundaries – Current** (same package as above): 2021 **dissemination areas** and **census subdivisions** | Open Government Licence – Alberta |
-| `cities.json` | Arterial roads inside those footprints (`highway=trunk/primary/secondary`) | **OpenStreetMap** via the Overpass API | © OpenStreetMap contributors, ODbL 1.0 |
+| `cities.json` | Built-up footprints of the 128 cities and towns (a soft urban tint): land use (`landuse=residential/commercial/retail/industrial`) and residential streets, and arterial roads inside the footprints (`highway=trunk/primary/secondary`, plus `tertiary` in small towns) | **OpenStreetMap** via the Overpass API | © OpenStreetMap contributors, ODbL 1.0 |
+| `cities.json` | Each footprint clipped to its municipal boundary (2021 **census subdivisions**); the two urban service areas also limited to their dense 2021 **dissemination areas** | **Alberta Census Boundaries – Current** (same package as above) | Open Government Licence – Alberta |
 | (check only) | Independent coordinates for the spot-check | **GeoNames** `CA.zip` | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 
-**ODbL note:** `highways.json`, `lakes.json` and the arterials in `cities.json` are derived databases of OpenStreetMap data
+**ODbL note:** `highways.json`, `lakes.json` and `cities.json` (footprints and arterials) are derived databases of OpenStreetMap data
 (simplified geometry plus a few computed fields). They are available under ODbL; the in-game credits
 line on the start screen carries the required attribution.
 
@@ -155,48 +155,74 @@ line on the start screen carries the required attribution.
 - No elevation data or hillshade is used. Peaks are drawn in the Alpine and Subalpine subregions,
   not at real summits.
 
-## Major cities: footprints and arterials (item 37)
+## Cities and towns: footprints and arterials (items 37, 37b)
 
 `npm run build:data -- --only=cities` rebuilds just `cities.json` from the committed `places.json`,
-so newer OSM edits cannot change the answer data (places, highways, lakes).
+so newer OSM edits cannot change the answer data (places, highways, lakes). The Overpass answers are
+cached in `data-raw/osm-urban-*.json` (13 queries: Calgary, Edmonton, then a dozen places each), so a
+rebuild from the cache is repeatable: two runs gave byte-identical files.
 
-- **Which cities (10)**: every city with a **2025 Municipal Affairs population of 50,000 or more**:
-  Calgary (1,306,784), Edmonton (1,010,899), Lethbridge (106,550), Red Deer (100,844), Airdrie
-  (90,044), St. Albert (72,316), Grande Prairie (70,385) and Medicine Hat (63,271). The list has a
-  natural break there: the next city is Spruce Grove at 38,985.
-  - Plus the two **urban service areas**, **Fort McMurray** and **Sherwood Park**. Municipal
-    Affairs does not count them separately from their specialized municipalities (Wood Buffalo,
-    Strathcona County), so they have no 2025 figure in the data. They are included by name, not by a
-    population I made up.
-- **Footprint: a density proxy, not StatCan's population centres.**
-  - StatCan's 2021 *population centre* boundary file would be the natural source, but its download
-    (`www12.statcan.gc.ca`) answers scripted requests with a browser security-check page (HTTP 403).
-    The build does not try to get past it.
-  - Instead the build uses the 2021 **dissemination areas** (DAs) from the GeoDiscover census package
-    already used for the zones. A DA holds roughly 400–700 people, so a DA under **1.5 km²** has
-    about 270–470 people/km² or more. That is close to StatCan's own population-centre rule
-    (400/km²).
-  - Kept: dense DAs whose interior point lies inside the city's own 2021 **census subdivision**
-    (municipal boundary). For Fort McMurray and Sherwood Park, the CSD is Wood Buffalo or Strathcona
-    County, limited to 12 km around the place's CGNDB point.
-  - Then, per city: dissolve, close gaps with a 500 m buffer (`-buffer fill-gaps`), simplify (60 m),
-    drop specks under 1.5 km² and holes under 3 km², and round to 0.0002°.
-  - Result: Calgary 425 km², Edmonton 356, Red Deer 40, Medicine Hat 35, Lethbridge 32, St. Albert
-    30, Sherwood Park 29, Fort McMurray 27, Grande Prairie 25 and Airdrie 23 km².
-  - **Limits**: it follows *residential* density. Large industrial or commercial districts with
-    few residents (east Calgary, south-east Edmonton) and big parks (Nose Hill) show as gaps, and edges
-    follow DA boundaries, so they look blocky. Edmonton, St. Albert and Sherwood Park are separate
-    footprints because each is limited to its own boundary.
-- **Arterials**: OSM `highway=trunk|primary|secondary` ways (no motorways or ramps: Deerfoot,
-  Anthony Henday, Stoney Trail and the other freeways are already in the highway network) from one
-  Overpass query over the footprints' bounding boxes.
-  - Divided roads are mapped as two one-way carriageways about 20 m apart. Only the one running east,
-    or north, along its main axis is kept, and roundabouts are dropped. This halves the data and
-    changes nothing visible.
-  - Then the lines are clipped to the footprints, simplified (40 m, under 2 px at the deepest zoom)
-    and rounded to 0.0002°.
-- **Size**: `cities.json` is 201 KB (38 KB gzipped): footprints 36 KB, arterials 165 KB (512 lines). The
-  game loads it as a separate chunk after start-up, so the main bundle does not grow.
+- **Which places (128): every tier-1 and tier-2 place.** That is all 19 cities, all 105 towns (tier 1
+  is towns of 9,000+, tier 2 the other towns, down to Rainbow Lake at 495 people), the specialized
+  municipalities Crowsnest Pass and Jasper, and the urban service areas Fort McMurray and Sherwood
+  Park.
+  - The cut follows the game's tiers, not a population line inside a tier: every dot of a tier then
+    has a footprint, so a footprint tells a player nothing a dot doesn't. (With the ten major cities
+    alone, a footprint marked a place as one of the ten biggest.)
+  - The ten **major** cities (2025 population of 50,000+: Calgary, Edmonton, Lethbridge, Red Deer,
+    Airdrie, St. Albert, Grande Prairie, Medicine Hat; plus Fort McMurray and Sherwood Park, which
+    the Municipal Affairs list does not count separately) differ only in when their arterials appear.
+- **Footprint: OSM land use plus residential streets, per place.**
+  - OSM `landuse=residential|commercial|retail|industrial` areas (ways and multipolygon relations),
+    plus `highway=residential|living_street` streets buffered by 60 m. Land use alone is too thin in
+    some towns: 35 of the 128 places have under 10 land-use areas (Three Hills has 5, Bow Island 5,
+    High Level 9), but every town's streets are mapped.
+  - Dissolved and **closed**: buffered out by 150 m and back in by 150 m. This joins blocks across
+    roads and small parks without moving the outer edge, so a town keeps its real size. (Item 37's
+    one-sided 500 m buffer would have added about a kilometre to every small town.)
+  - mapshaper's inward buffer sometimes drops shapes at one distance (Elk Point comes back empty at
+    150 m; Edmonton loses 19 km²). So the closing runs at 140, 150 and 160 m and keeps the largest
+    result, and the unclosed union is merged back in, so nothing mapped is ever lost.
+  - Clipped to the place's own **2021 census subdivision** (municipal boundary).
+    - Lloydminster uses `Lloydminster (Part)`, the Alberta side. The map is clipped at the border
+      anyway.
+    - Diamond Valley (2023) is the union of the 2021 Black Diamond and Turner Valley.
+    - Jasper is limited to 4 km around its point.
+    - Fort McMurray (Wood Buffalo) and Sherwood Park (Strathcona County) are limited to 12 and 10 km
+      around their points, and to the 2021 **dissemination areas** under 1.5 km² (about 270+ people
+      per km²) inside that, dissolved and widened by 400 m. Without this, Strathcona's acreage
+      subdivisions, which have residential streets and land use too, tripled Sherwood Park to
+      104 km².
+  - Parts under 0.1 km² or 0.2% of the place's footprint are dropped. Holes under 0.3 km² are
+    filled. Simplified to 40 m (under 1 px at 40×, the deepest zoom) and rounded to 0.0003°.
+  - Results:
+    - Calgary 493 km², Edmonton 416, Lethbridge 54, Red Deer 53, Medicine Hat 43, Grande Prairie 42,
+      Sherwood Park 34, St. Albert 34, Airdrie 34.
+    - Fort Saskatchewan 30, Fort McMurray 24, Leduc 21, Camrose 18, Lloydminster 15, Okotoks 14.5,
+      High River 10.8, Canmore 10.2, Beaumont 9.1.
+    - Banff 3.1, Three Hills 2.1, Bow Island 1.6 km².
+    - The median is 1.0 km² per 1,000 people. The highest are Rainbow Lake (4 km² per 1,000; its gas
+      plant is industrial land use) and Fort Saskatchewan (1.0; its industrial belt is inside the
+      city).
+  - **Limits**:
+    - Industrial land counts as built-up, so refinery and plant sites inside a boundary are
+      included.
+    - Industrial parks outside every municipality are not, because no place claims them. Nisku
+      (Leduc County), between Leduc and Edmonton, is left blank.
+    - Adjacent municipalities (Edmonton, St. Albert, Sherwood Park) are separate footprints. Their
+      edge lines show where they meet.
+- **Arterials**: OSM `highway=trunk|primary|secondary` ways inside each footprint (no motorways or
+  ramps: the freeways are in the highway network).
+  - In towns where primary and secondary roads inside the footprint add up to under 3 km, tertiary
+    roads are added. In small towns, primary and secondary roads are usually only the highway
+    through, and the main street is tertiary. That applies to 74 places: 72 tier-2 towns plus
+    Blackfalds and Morinville.
+  - One carriageway per divided road, and no roundabouts. Simplified to 40 m and rounded to 0.0003°.
+  - They show from 3× in the ten major cities, from 8× in the other tier-1 places, and from 16× in
+    the tier-2 towns: about when a place is a few dozen px across.
+- **Size**: `cities.json` is 173 KB (53 KB gzipped). Coordinates are delta-encoded integers (see
+  `writeCities`); `src/main.ts` decodes them. Plain GeoJSON would have been 620 KB (131 KB gzipped).
+  The game loads it as a separate chunk after start-up.
 
 ## Zones (practice regions)
 
