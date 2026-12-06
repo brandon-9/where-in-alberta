@@ -9,7 +9,8 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<s
 
 export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
-/** Our own route-marker drawings (not the official sign artwork): shield for core, oval for 500–986. */
+/** Our own route-marker drawings (not the official sign artwork): shield for core, oval for 500–986.
+ *  Lettered refs (2A, 16A, 22X; 834A on an oval) fit the same sizes: up to 3 characters on a shield. */
 export function shieldSVG(hw: Pick<Highway, 'ref' | 'series'>, size = 44): string {
   const n = hw.ref;
   const fs = n.length >= 3 ? 15 : 19;
@@ -24,7 +25,7 @@ export function shieldSVG(hw: Pick<Highway, 'ref' | 'series'>, size = 44): strin
   }
   return `<svg class="shield oval" viewBox="0 0 60 40" width="${size * 1.2}" height="${size * 0.8}" aria-label="Highway ${n}">
     <ellipse cx="30" cy="20" rx="27" ry="17" fill="var(--paper)" stroke="var(--ink)" stroke-width="3"/>
-    <text x="30" y="26" text-anchor="middle" font-size="16" font-weight="800" fill="var(--ink)" font-family="var(--font-display)">${n}</text>
+    <text x="30" y="26" text-anchor="middle" font-size="${n.length >= 4 ? 14 : 16}" font-weight="800" fill="var(--ink)" font-family="var(--font-display)">${n}</text>
   </svg>`;
 }
 

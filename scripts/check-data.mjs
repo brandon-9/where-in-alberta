@@ -90,15 +90,37 @@ const expect = [
   ['201', ['Calgary'], ['Edmonton']],
   ['216', ['Edmonton'], ['Calgary']],
   ['28', ['Bonnyville', 'Cold Lake'], ['Calgary']],
+  // lettered routes (item 40): every section's towns, per the Wikipedia list's termini. 'Town:km' marks
+  // a terminus given as "west of High Prairie", "south of Guy" …, checked against that distance instead
+  ['2A', ['High River', 'Okotoks', 'Crossfield', 'Carstairs', 'Olds', 'Bowden', 'Innisfail', 'Penhold', 'Red Deer', 'Blackfalds', 'Lacombe', 'Ponoka', 'Wetaskiwin', 'Millet', 'Leduc', 'Smith', 'Guy:12', 'High Prairie:16', 'Grimshaw'], ['Medicine Hat', 'Lethbridge']],
+  ['1A', ['Lake Louise', 'Banff', 'Canmore', 'Exshaw', 'Cochrane', 'Calgary'], ['Edmonton']],
+  ['1X', ['Exshaw:8', 'Seebe'], ['Edmonton']],
+  ['3A', ['Lundbreck', 'Monarch', 'Barnwell', 'Grassy Lake'], ['Calgary']],
+  ['10X', ['Rosedale'], ['Calgary']],
+  ['11A', ['Rocky Mountain House', 'Sylvan Lake', 'Red Deer'], ['Lethbridge']],
+  ['12A', ['Bentley', 'Gull Lake'], ['Edmonton']],
+  ['13A', ['Westerose', 'Ma-Me-O Beach', 'Camrose'], ['Calgary']],
+  ['16A', ['Evansburg', 'Entwistle', 'Stony Plain', 'Spruce Grove', 'Edmonton', 'Vegreville'], ['Calgary']],
+  ['20A', ['Rimbey'], ['Calgary']],
+  ['22X', ['Priddis', 'Indus', 'Carseland:10'], ['Edmonton']],
+  ['28A', ['Bon Accord', 'Gibbons'], ['Calgary']],
+  ['41A', ['Medicine Hat', 'Dunmore:8'], ['Calgary']],
+  ['64A', ['Fairview'], ['Calgary']],
+  ['93A', ['Jasper'], ['Calgary']],
+  ['834A', ['Tofield'], ['Calgary']],
 ];
-for (const [ref, near, far] of expect) {
+for (let [ref, near, far] of expect) {
   const h = highways.find((x) => x.ref === ref);
   if (!h) { out(`Hwy ${ref}: MISSING`); continue; }
   const ls = linesOf(h.geometry);
-  const nearD = near.map((n) => { const p = P(n); return p ? `${n} ${distToLines([p.lon, p.lat], ls).toFixed(1)}` : `${n} ?`; });
+  const tolOf = {};
+  near = near.map((x) => { const [n, t] = x.split(':'); if (t) tolOf[n] = +t; return n; });
+  const nearD = near.map((n) => { const p = P(n); return p ? `${n} ${distToLines([p.lon, p.lat], ls).toFixed(1)}${tolOf[n] ? ` (terminus, < ${tolOf[n]})` : ''}` : `${n} ?`; });
   const farD = far.map((n) => { const p = P(n); return p ? `${n} ${Math.round(distToLines([p.lon, p.lat], ls))}` : `${n} ?`; });
-  const tol = ref === '201' || ref === '216' ? 15 : ref === '43' ? 8 : 6; // ring roads circle the city centre point
-  const ok = near.every((n) => { const p = P(n); return p && distToLines([p.lon, p.lat], ls) < tol; }) && far.every((n) => { const p = P(n); return p && distToLines([p.lon, p.lat], ls) > 30; });
+  // ring roads circle the city centre point; lettered routes that end at Calgary or Edmonton (1A, 16A,
+  // 22X, 28A) stop at the city limit or a ring road, up to ~12 km from the CGNDB centre point
+  const tol = (n) => tolOf[n] ?? (ref === '201' || ref === '216' ? 15 : ref === '43' ? 8 : /[A-Z]$/.test(ref) && ['Calgary', 'Edmonton'].includes(n) ? 15 : 6);
+  const ok = near.every((n) => { const p = P(n); return p && distToLines([p.lon, p.lat], ls) < tol(n); }) && far.every((n) => { const p = P(n); return p && distToLines([p.lon, p.lat], ls) > 30; });
   out(`Hwy ${ref} (${h.lenKm} km, ${h.axis}) ${ok ? 'OK ' : 'CHECK'} | near (km): ${nearD.join(', ')} | far (km): ${farD.join(', ')}`);
 }
 

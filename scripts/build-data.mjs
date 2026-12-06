@@ -293,6 +293,7 @@ async function buildPlaces() {
 
 // ---------------------------------------------------------------- highways
 const AREA = 'area["ISO3166-2"="CA-AB"]->.a;';
+const LETTERED = /^\d+[A-Z]$/; // 2A, 16A, 22X, 834A …
 
 function relRef(t) {
   if (t.network === 'CA:AB:QEII') return '2';
@@ -369,6 +370,16 @@ async function buildHighways(outline) {
   const want = rels.filter((r) => { const ref = relRef(r.tags); return +ref <= 216 || span(bbByRef.get(ref)) >= 70; });
   log('highway relations', rels.length, '→ fetching geometry for', want.length);
   const data = { elements: await fetchGeomById(want, 'osm-hw-geom') };
+  // Lettered routes (item 40): 2A, 1A, 16A, 22X … are core routes too (network CA:AB:primary), but the
+  // numeric filter above dropped them. They are fetched separately, so the numeric fetch and its cache
+  // stay as they were: their route relations, plus Alberta highway ways tagged with the same ref, for
+  // the sections that have no relation in OSM (2A High River–Okotoks–Calgary, 12A Bentley–Gull Lake).
+  const letterRels = tagData.elements.filter((r) => LETTERED.test(relRef(r.tags || {}) || '') && /^CA:AB/.test(r.tags.network || ''));
+  data.elements.push(...await fetchGeomById(letterRels, 'osm-hw-letter-geom'));
+  const letterWays = (await overpass(`[out:json][timeout:300];${AREA}way(area.a)["highway"]["ref"~"(^|;) *[0-9]+[A-Z] *(;|$)"];out tags geom;`, 'osm-hw-letter-ways.json')).elements
+    // built roads only: not proposed bypasses (3X, 4X), paths, or town streets carrying an old ref (391A)
+    .filter((w) => /^(motorway|trunk|primary|secondary|tertiary)$/.test(w.tags.highway));
+  log('lettered highway relations', letterRels.length, '| ways tagged with a lettered ref', letterWays.length);
   const byRef = new Map();
   const seenWay = new Map();
   for (const rel of data.elements) {
@@ -383,18 +394,32 @@ async function buildHighways(outline) {
       if (coords.length > 1) byRef.get(ref).push(coords);
     }
   }
+  for (const w of letterWays) {
+    for (const ref of String(w.tags.ref).split(';').map((x) => x.trim()).filter((x) => LETTERED.test(x))) {
+      if (!byRef.has(ref)) { byRef.set(ref, []); seenWay.set(ref, new Set()); }
+      if (seenWay.get(ref).has(w.id) || !w.geometry) continue;
+      seenWay.get(ref).add(w.id);
+      const coords = w.geometry.filter(Boolean).map((g) => [g.lon, g.lat]);
+      if (coords.length > 1) byRef.get(ref).push(coords);
+    }
+  }
   const raw = { type: 'FeatureCollection', features: [] };
   for (const [ref, ways] of byRef) {
     raw.features.push({ type: 'Feature', properties: { ref }, geometry: { type: 'MultiLineString', coordinates: joinWays(ways) } });
   }
   log('highway refs from OSM', raw.features.length);
 
-  // clip to Alberta (Trans-Canada relations can extend past the border), simplify
-  const out = await ms(
-    '-i hw.json -i outline.json -clip target=hw outline -simplify target=hw interval=250 -filter-slivers -o target=hw hw-out.json format=geojson precision=0.0001',
-    { 'hw.json': raw, 'outline.json': outline });
-  const hw = JSON.parse(out['hw-out.json']);
-  return { feats: hw.features.filter((f) => f.geometry), bbByRef };
+  // clip to Alberta (Trans-Canada relations can extend past the border), simplify. The lettered routes
+  // go through their own pass: mapshaper simplifies shared topology, so adding them to the numeric
+  // pass would move vertices of the numbered highways they touch.
+  const feats = [];
+  for (const group of [raw.features.filter((f) => !LETTERED.test(f.properties.ref)), raw.features.filter((f) => LETTERED.test(f.properties.ref))]) {
+    const out = await ms(
+      '-i hw.json -i outline.json -clip target=hw outline -simplify target=hw interval=250 -filter-slivers -o target=hw hw-out.json format=geojson precision=0.0001',
+      { 'hw.json': { type: 'FeatureCollection', features: group }, 'outline.json': outline });
+    feats.push(...JSON.parse(out['hw-out.json']).features.filter((f) => f.geometry));
+  }
+  return { feats, bbByRef };
 }
 
 function lineLengthKm(geom) {
@@ -897,6 +922,7 @@ function spearman(xs, ys) {
 
 // ---------------------------------------------------------------- main
 const NHS_CORE = new Set(['1', '2', '3', '4', '9', '15', '16', '28', '35', '43', '49', '63', '201', '216']);
+const LETTERED_MEDIUM = new Set(['1A', '2A']);
 
 async function main() {
   if (ONLY === 'cities') {
@@ -929,17 +955,48 @@ async function main() {
   const refPlaces = places.filter((p) => p.tier <= 3 && p.type !== 'summer village');
   const highways = [];
   for (const f of hwFeats) {
-    const ref = f.properties.ref, n = +ref;
+    const ref = f.properties.ref, n = parseInt(ref, 10), lettered = LETTERED.test(ref);
     const facts = summarizeHighway(f, refPlaces);
     const series = n <= 216 ? 'core' : String(Math.floor(n / 100) * 100);
-    let tier = NHS_CORE.has(ref) ? 1 : n <= 216 ? 2 : 3;
-    highways.push({ id: 'h-' + ref, ref, series, tier, ...facts, geometry: f.geometry });
+    // lettered routes: Medium for the long, busy 2A and 1A, Hard for the rest
+    const tier = lettered ? (LETTERED_MEDIUM.has(ref) ? 2 : 3) : NHS_CORE.has(ref) ? 1 : n <= 216 ? 2 : 3;
+    highways.push({ id: 'h-' + ref, ref, series, tier, ...(lettered ? { parent: String(n), suffix: ref.slice(-1) } : {}), ...facts, geometry: f.geometry });
   }
-  // keep all core highways; for 500–986, keep the longer, more "major" ones so the pool stays learnable
-  const core = highways.filter((h) => h.series === 'core' && h.lenKm >= 15);
+  // keep all core highways; for 500–986, keep the longer, more "major" ones so the pool stays learnable.
+  // Lettered routes are all kept and drawn; those under 15 km (20A, 1X, 10X, 834A …) are not asked.
+  const core = highways.filter((h) => h.series === 'core' && (h.lenKm >= 15 || h.suffix));
   const secondary = highways.filter((h) => h.series !== 'core').sort((a, b) => b.lenKm - a.lenKm);
-  const keepSecondary = secondary.filter((h) => h.lenKm >= 120);
-  const hwOut = [...core, ...keepSecondary].sort((a, b) => +a.ref - +b.ref);
+  const keepSecondary = secondary.filter((h) => h.lenKm >= 120 || h.suffix);
+  for (const h of [...core, ...keepSecondary]) if (h.suffix && h.lenKm < 15) h.quiz = false;
+  const hwOut = [...core, ...keepSecondary].sort((a, b) => parseInt(a.ref, 10) - parseInt(b.ref, 10) || a.ref.localeCompare(b.ref));
+  // lettered routes: the tier-1/2 towns each passes through (within 2 km, in order along the route) and
+  // how far it typically stays from its parent highway, for the explanation
+  const linesOf = (g) => (g.type === 'LineString' ? [g.coordinates] : g.coordinates);
+  const distToLines = (pt, ls) => { let d = Infinity; for (const l of ls) for (let i = 1; i < l.length; i++) d = Math.min(d, segDistKm(pt, l[i - 1], l[i])); return d; };
+  for (const h of hwOut.filter((x) => x.suffix)) {
+    const ls = linesOf(h.geometry);
+    const towns = places.filter((p) => p.tier <= 2 && p.type !== 'summer village' && distToLines([p.lon, p.lat], ls) <= 2);
+    h.via = towns.sort((a, b) => (h.axis === 'ew' ? a.lon - b.lon : a.lat - b.lat)).map((p) => p.name);
+    // separate sections (2A is five pieces of old Highway 2): lines grouped by vertices within 3 km
+    const groups = ls.map((l, i) => i);
+    const find = (i) => (groups[i] === i ? i : (groups[i] = find(groups[i])));
+    for (let i = 0; i < ls.length; i++) for (let j = i + 1; j < ls.length; j++) {
+      if (find(i) === find(j)) continue;
+      if (ls[i].some((p) => ls[j].some((q) => haversine(p, q) <= 3))) groups[find(i)] = find(j);
+    }
+    const bySection = new Map();
+    ls.forEach((l, i) => { const g = find(i); if (!bySection.has(g)) bySection.set(g, []); bySection.get(g).push(l); });
+    h.sections = [...bySection.values()].map((sl) => {
+      const g = { type: 'MultiLineString', coordinates: sl };
+      const f = summarizeHighway({ geometry: g }, refPlaces);
+      return { from: f.from.label, to: f.to.label, km: f.lenKm };
+    }).sort((a, b) => b.km - a.km);
+    const parent = hwOut.find((x) => x.ref === h.parent);
+    if (parent) {
+      const pls = linesOf(parent.geometry), ds = ls.flat().map((pt) => distToLines(pt, pls)).sort((a, b) => a - b);
+      h.parentKm = round(ds[ds.length >> 1], 1);
+    }
+  }
 
   // verify the 500/600 (E–W, increasing northward) and 700/800 (N–S, increasing eastward) rules against
   // the bounding boxes of *every* 500–986 relation in OSM (not just the ones bundled)

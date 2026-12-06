@@ -31,6 +31,13 @@ export interface Highway {
   dir: string;
   band?: { kind: 'lat' | 'lon'; name: string };
   zones?: string[];
+  // lettered routes (2A, 16A, 22X …, item 40): the parent highway's number and the letter
+  parent?: string;
+  suffix?: string;
+  quiz?: false;          // drawn, never asked (lettered stubs under 15 km)
+  via?: string[];        // cities and towns it passes through (within 2 km), in order
+  parentKm?: number;     // median distance from the parent highway, km
+  sections?: { from: string; to: string; km: number }[]; // separate pieces, longest first
   geometry: LineString | MultiLineString;
 }
 

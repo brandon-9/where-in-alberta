@@ -34,7 +34,8 @@ const inZone = (z: string, it: { zones?: string[] }) => z === 'all' || !!it.zone
 
 export function pool(cat: Category, level: number, zone = 'all'): Question[] {
   if (cat === 'places') return places.filter((p) => inZone(zone, p) && inLevel(p.tier, level)).map((item) => ({ kind: 'places', item }));
-  if (cat === 'highways') return highways.filter((h) => inZone(zone, h) && inLevel(Math.min(h.tier, 3), level)).map((item) => ({ kind: 'highways', item }));
+  // short lettered stubs (20A, 1X …) are drawn on the map but never asked (quiz: false)
+  if (cat === 'highways') return highways.filter((h) => h.quiz !== false && inZone(zone, h) && inLevel(Math.min(h.tier, 3), level)).map((item) => ({ kind: 'highways', item }));
   return lakes.filter((l) => inZone(zone, l) && inLevel(Math.min(l.tier, 3), level)).map((item) => ({ kind: 'lakes', item }));
 }
 
@@ -63,7 +64,7 @@ export function itemById(id: string): Question | null {
 export function findQuestion(q: string): Question | null {
   const s = q.trim().toLowerCase();
   if (s.startsWith('hwy:')) {
-    const h = highways.find((x) => x.ref === s.slice(4));
+    const h = highways.find((x) => x.ref.toLowerCase() === s.slice(4));
     return h ? { kind: 'highways', item: h } : null;
   }
   if (s.startsWith('lake:')) {

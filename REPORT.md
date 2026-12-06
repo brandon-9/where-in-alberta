@@ -739,6 +739,99 @@ were redone the same way, so all footprints match. Details and sources are in DA
     l-reveal-calgary;
   - labels: e-lake-labels-z4, f-highway-labels-z3.
 
+## Lettered highways: 2A, 1A, 16A, 22X … (owner item 40)
+
+**Why 2A was missing.** `buildHighways` in `scripts/build-data.mjs` kept only route relations
+whose ref was all digits (`/^\d+$/`). So 2A, and every other lettered route, was dropped before
+any geometry was fetched. Highway 2 itself was fine.
+
+**What changed**
+- **Data.**
+  - The build now also fetches the 26 lettered `CA:AB:*` route relations.
+  - It adds Alberta ways with the same ref that are a built road class (motorway to tertiary).
+    These cover pieces with no relation, such as 2A High River–Okotoks–Calgary.
+  - Lettered lines are simplified in their own mapshaper pass, so the 81 numbered highways in
+    `highways.json` are byte-identical to before.
+  - Not included:
+    - 3X and 4X: `highway=proposed` only;
+    - 391A: a town street, `unclassified`.
+- **Map.** The lettered core routes join the always-on core road network and are drawn in the
+  same style as Highway 2. 834A is a secondary route, so it draws with the 500–986 roads.
+- **Questions.**
+  - 2A and 1A are Medium (tier 2). The other seven routes of 15 km or more are Hard (tier 3).
+  - Routes under 15 km are drawn but never asked (`quiz: false`).
+  - `?q=hwy:2a` works, and the shields fit "2A", "16A" and "22X" (ovals with 4+ characters use
+    14 px text).
+- **"How the numbers work".** The new lettered branch uses the Wikipedia *List of Alberta
+  provincial highways*:
+  - its "X series" section says X routes are "planned realignments or spurs of existing highways";
+  - its table notes every 1A, 2A, 3A, 11A, 12A, 16A, 20A and 41A section as a former section of
+    the parent highway, and 13A as former Highway 13.
+  - Only those routes get "follows the old line of Highway N". 28A is noted as former Highway 37,
+    so it does not.
+  - The towns passed, the distance from the parent highway and the number of sections are
+    computed from the OSM geometry. The distance is a median, so the text says "typically about N km from Highway N". For 2A that
+    is about 3 km, though one stretch is 25 km away.
+- **Docs.** DATA_SOURCES.md has a new "Lettered routes" section with sources and OSM gaps. The
+  README highway line is updated.
+
+**Lettered highways added** (km in Alberta; spot-check distances from `scripts/spot-check.txt`,
+28 OK / 0 CHECK):
+
+| Route | Level | km | Towns it passes (km from the line) |
+|---|---|---|---|
+| 2A | Medium | 306 (6 pieces) | High River 2.5, Okotoks 0.3, Crossfield 0.4, Carstairs 0.3, Olds 0.8, Bowden 0.2, Innisfail 1.1, Penhold 0.0, **Red Deer 0.1, Blackfalds 0.3, Lacombe 0.3, Ponoka 0.6, Wetaskiwin 0.9**, Millet 0.1, Leduc 1.6, Smith 0.1, Guy 9.6 (terminus "south of Guy"), High Prairie 14.2 (terminus "west of"), Grimshaw 0.4; far from Medicine Hat 236 and Lethbridge 125 |
+| 1A | Medium | 153 | Lake Louise 0.4, Banff 5.7, Canmore 2.4, Exshaw 0.2, Cochrane 1.6, Calgary 4.8; far from Edmonton 267 |
+| 16A | Hard | 56 | Evansburg 0.0, Entwistle 0.3, Stony Plain 1.6, Spruce Grove 1.4, Edmonton 10.6 (city-edge terminus), Vegreville 0.1 |
+| 22X | Hard | 42 | Priddis 2.1, Indus 0.9, Carseland 7.9 (terminus) |
+| 11A | Hard | 32 | Rocky Mountain House 0.3, Sylvan Lake 2.2, Red Deer 5.4 |
+| 93A | Hard | 24 | Jasper 0.5 |
+| 3A | Hard | 20 | Lundbreck 1.4, Monarch 0.2, Barnwell 0.0, Grassy Lake 0.1 |
+| 28A | Hard | 18 | Bon Accord 5.9, Gibbons 0.4 |
+| 41A | Hard | 15 | Medicine Hat 0.0, Dunmore 7.0 (terminus) |
+| 13A | drawn only | 14 | Westerose 1.0, Ma-Me-O Beach 0.0, Camrose 2.4 |
+| 12A | drawn only | 10 | Bentley 0.1, Gull Lake 0.1 |
+| 64A | drawn only | 7 | Fairview 0.6 |
+| 10X | drawn only | 5 | Rosedale 0.1 |
+| 834A | drawn only | 4 | Tofield 0.4 |
+| 1X | drawn only | 3 | Seebe 0.5, Exshaw 7.0 (terminus) |
+| 20A | drawn only | 2 | Rimbey 0.3 |
+
+**Gaps in OSM** (left as they are; nothing is drawn by hand):
+- **2A Bowden–Innisfail.** OSM has no 2A between Bowden and Innisfail: the relation stops and
+  starts again, and no way there has the ref. That stretch shows only Highway 2.
+- **3A Coalhurst and 93A.** The short 3A piece at Coalhurst and part of 93A listed on Wikipedia
+  are not in OSM.
+
+**Checks**
+- `npm run build` passes.
+- **Bundle.** The main chunk is 870.20 KB (237.40 KB gzipped), up from 845.82 KB (231.51 KB).
+  `highways.json` grows from 216 to 239 KB.
+- **`scripts/qa-layout.mjs`:** 384 checks, 0 failing. Two new states: a lettered highway question
+  (`hwy:22x`) and a 2A reveal with the explanation.
+- **`scripts/perf-zoom.mjs`** at 6× CPU, province zoom. c668811 and this build ran alternately in
+  one session.
+
+  | Build | GPU canvas, 2 runs | Software canvas, terrain on, 4 runs (p95, frames > 50 ms) | Software canvas, terrain off |
+  |---|---|---|---|
+  | c668811 | 16.7 / 16.7–16.8 / 16.8, 0 over 50 ms | 133.3, 133.4, 150.0, 150.0; 14 | p95 100.0; 14 |
+  | this build | 16.7 / 16.7–16.8 / 16.8, 0 over 50 ms | 150.0, 149.9, 149.9, 150.0; 14 | p95 100.0; 14 |
+
+  - **GPU canvas** (what iOS Safari uses): no change.
+  - **Software canvas:** the same 14 repaint frames go over 50 ms in both builds. The p95 moves in
+    one-frame steps and overlaps between runs; the baseline also reached 150.0 in two of its four
+    runs.
+
+**Screenshots (390 px, `screenshots/item40/before/` = c668811 and `after/`, same names):**
+- a-2a-wetaskiwin-reddeer-z5: Wetaskiwin to Red Deer at 5×, with 2A beside Highway 2. In the
+  before shot only Highway 2 is drawn.
+- a-2a-ponoka-lacombe-z9: Ponoka–Lacombe at 9×. a-2a-labels-hwq-z5: the same stretch on a highway
+  question, with town labels.
+- b-2a-question: the "Highway 2A" question with its shield.
+- c-2a-reveal-wrong: a wrong pin on 2A, with the lettered-route explanation.
+- d-16a-reveal and d-22x-question: the 3-character shields and the Hard routes.
+- e-province: the whole province. f-1a-bow-valley-z5: 1A in the Bow Valley.
+
 ## Screenshots
 
 **390 px wide (phone):**

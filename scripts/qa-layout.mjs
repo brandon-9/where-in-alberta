@@ -42,6 +42,9 @@ const STATES = [
   { name: 'pin-dropped', q: '?q=gregoire lake estates&level=3&pin=56.3,-111.6', wait: 1600, main: '.cta.lock' },
   { name: 'reveal-place-long', q: '?q=rocky mountain house&level=2&pin=52.8,-113.2&reveal=1', wait: 3800, main: '.cta.next' },
   { name: 'reveal-highway', q: '?q=hwy:616&level=3&pin=51.2,-113.3&reveal=1', wait: 4300, main: '.cta.next' },
+  // lettered routes (item 40): the "22X" shield and title, and 2A's wrong-answer reveal, the longest explanation
+  { name: 'ask-highway-lettered', q: '?q=hwy:22x&level=3', wait: 1300, main: '.cta.lock' },
+  { name: 'reveal-highway-2a', q: '?q=hwy:2a&level=2&pin=52.62,-112.7&reveal=1', wait: 4300, main: '.cta.next' },
   { name: 'reveal-lake-long', q: '?q=lake:spray lakes reservoir&level=2&pin=51.6,-114.6&reveal=1', wait: 3800, main: '.cta.next' },
   { name: 'summary', q: '?summary=1&first=village at pigeon lake&level=3', wait: 2600, main: '.sum-actions' },
 ];

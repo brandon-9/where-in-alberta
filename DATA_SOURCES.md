@@ -67,12 +67,55 @@ line on the start screen carries the required attribution.
 - Route relations come from OSM. Relations for one number (e.g. directional or split relations, the
   `CA:AB:QEII` relation for Highway 2) are merged; duplicate ways are dropped. Lines are clipped to
   the provincial outline and simplified (Visvalingam, ~250 m interval).
-- "A"/"X"-suffixed spurs and ref-less relations (e.g. *Cowboy Trail*, an alias of Highway 22) are
-  not separate questions.
+- Ref-less relations (e.g. *Cowboy Trail*, an alias of Highway 22) are not separate questions.
 - **Bundled set**: all core 1–216 routes at least 15 km long, plus 500–986 routes at least 120 km
-  long, so the hard pool stays learnable.
+  long, so the hard pool stays learnable. Plus every lettered route (below).
 - **Tiers**: 1 = Alberta's National Highway System core routes (1, 2, 3, 4, 9, 15, 16, 28, 35, 43,
-  49, 63, 201, 216); 2 = other core routes; 3 = 500–986.
+  49, 63, 201, 216); 2 = other core routes, and 1A and 2A; 3 = 500–986 and the other lettered routes.
+
+### Lettered routes: 2A, 1A, 16A, 22X … (item 40)
+
+Until item 40 the build kept only all-digit refs, so Highway 2A (Leduc–Wetaskiwin–Ponoka–Lacombe–Red
+Deer–Olds–Crossfield, and High River–Okotoks–Calgary) and every other lettered route was missing.
+
+- **Source**: the 26 OSM route relations in Alberta with a lettered ref (network `CA:AB:primary`, and
+  `CA:AB:secondary` for 834A). Added to them: Alberta ways tagged `highway=motorway|trunk|primary|
+  secondary|tertiary` with the same ref, which cover sections that have no relation, such as 2A
+  High River–Okotoks–Calgary. Proposed roads (3X, 4X: `highway=proposed`),
+  paths and a town street with an old ref (391A, "Railway Avenue", `unclassified`) are left out.
+- **Kept separate from the numbered routes**: the lettered relations are fetched in their own
+  Overpass batches (`osm-hw-letter-geom-*`, `osm-hw-letter-ways.json`) and simplified in their own
+  mapshaper pass. The 81 numbered highways in `highways.json` are byte-identical to before.
+- **The 16 routes added** (km in Alberta; sections):
+  - **2A**: 306 km, 6 sections.
+    - High River–Okotoks–Calgary, 39 km.
+    - Crossfield–Carstairs–Olds–Bowden, 66 km.
+    - Innisfail–Penhold–Red Deer–Blackfalds–Lacombe–Ponoka–Wetaskiwin–Millet–Leduc, 148 km.
+    - Smith, 15 km; near Guy–west of High Prairie, 27 km; Grimshaw, 11 km.
+    - OSM has no 2A between Bowden and Innisfail. The relation stops at Bowden and starts again at
+      Innisfail, and no way there carries the ref. That stretch is drawn as Highway 2.
+    - Two other pieces listed on Wikipedia are also not in OSM: the short 3A at Coalhurst and part of
+      93A near Jasper.
+  - **1A**: 153 km. Lake Louise–Banff (Bow Valley Parkway), and Canmore–Exshaw–Cochrane–Calgary.
+  - **16A**: 56 km. Evansburg–Entwistle; Spring Lake–Stony Plain–Spruce Grove–Edmonton; Vegreville.
+  - **22X**: 42 km in two pieces: near Indus–near Carseland (29 km) and Priddis (14 km).
+  - **3A**: 20 km. Lundbreck, Monarch, Barnwell and Grassy Lake.
+  - **11A**: 32 km. Rocky Mountain House, and Sylvan Lake–Red Deer.
+  - **93A**: 24 km, from 25 km southeast of Jasper into Jasper.
+  - **28A**: 18 km, from near Fort Saskatchewan to Gibbons.
+  - **41A**: 15 km, Medicine Hat–Dunmore.
+  - Drawn but not asked (under 15 km): **13A** (14 km, Westerose / Ma-Me-O Beach, Camrose),
+    **12A** (10), **64A** (7, Fairview), **10X** (5, Rosedale), **1X** (3, Seebe), **834A**
+    (4, Tofield; a secondary route, drawn with the 500–986 roads) and **20A** (2, Rimbey).
+- **Drawing and questions**: the lettered core routes join the always-on core road network.
+  - 2A and 1A are Medium (tier 2). The other seven routes of 15 km or more are Hard (tier 3).
+  - The seven routes under 15 km carry `quiz: false`.
+- **Spot-check** (`scripts/spot-check.txt`, section 2): every lettered route passes within 6 km of
+  the towns on its sections, which come from the termini in the Wikipedia list. Example for 2A: Wetaskiwin 0.9 km,
+  Ponoka 0.6, Lacombe 0.3, Blackfalds 0.3, Red Deer 0.1.
+  - Termini given as "west of High Prairie", "south of Guy" and so on are allowed 8–16 km, set per
+    town.
+  - 1A, 16A and 28A end at Calgary's or Edmonton's edge, so the city centre point is allowed 15 km.
 - **How a highway question is answered**: pin *any point on the route*. Distance is the great-circle
   distance from the pin to the nearest point of the highway line. It counts as a hit within
   12 km, and full marks are given within 5 km.
@@ -93,6 +136,19 @@ line on the start screen carries the required attribution.
   - 500/600 highways run east–west, with numbers increasing northward.
   - 700/800 highways run north–south, with numbers increasing eastward.
   - 900 highways are newer or planned extensions and realignments.
+  - Lettered routes (item 40):
+    - The article's "X series" section: X routes are "typically highways that are planned
+      realignments or spurs of existing highways", numbered after that highway.
+    - Its table notes every listed 1A, 2A, 3A, 11A, 12A, 16A, 20A and 41A section as a "former
+      section of" (or "former") Highway 1, 2, 3, 11, 12, 16, 20 or 41. 13A is noted as former
+      Highway 13 through Ma-Me-O Beach.
+    - So the explanation says "most A routes are old sections of the parent highway", and "follows
+      the old line of Highway N" only for those routes.
+    - 28A is noted as former Highway 37, and 22X as former Highway 22 west of Calgary. Those two, and
+      64A and 93A (no note), get only what the data shows.
+    - The towns each route passes (tier-1/2 places within 2 km), its median distance from the parent
+      highway (2A: 2.7 km from Highway 2; shown as "typically about N km", since parts stray further) and its separate sections are computed from the OSM
+      geometry.
 - **Checked against the data** (`numberingCheck` in `scripts/data-report.json`, computed from the
   bounding box of every 500–986 relation in OSM):
   - **500/600 series (153 routes)**: 145 are east–west, 6 diagonal and 2 north–south (all short,

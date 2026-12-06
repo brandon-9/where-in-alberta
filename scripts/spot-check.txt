@@ -40,6 +40,22 @@ Hwy 40 (592 km, ns) OK  | near (km): Grande Cache 0.3 | far (km): Medicine Hat 2
 Hwy 201 (99 km, diag) OK  | near (km): Calgary 8.8 | far (km): Edmonton 264
 Hwy 216 (78 km, diag) OK  | near (km): Edmonton 9.6 | far (km): Calgary 267
 Hwy 28 (285 km, ew) OK  | near (km): Bonnyville 0.1, Cold Lake 1.7 | far (km): Calgary 292
+Hwy 2A (306 km, ns) OK  | near (km): High River 2.5, Okotoks 0.3, Crossfield 0.4, Carstairs 0.3, Olds 0.8, Bowden 0.2, Innisfail 1.1, Penhold 0.0, Red Deer 0.1, Blackfalds 0.3, Lacombe 0.3, Ponoka 0.6, Wetaskiwin 0.9, Millet 0.1, Leduc 1.6, Smith 0.1, Guy 9.6 (terminus, < 12), High Prairie 14.2 (terminus, < 16), Grimshaw 0.4 | far (km): Medicine Hat 236, Lethbridge 125
+Hwy 1A (153 km, ew) OK  | near (km): Lake Louise 0.4, Banff 5.7, Canmore 2.4, Exshaw 0.2, Cochrane 1.6, Calgary 4.8 | far (km): Edmonton 267
+Hwy 1X (3 km, diag) OK  | near (km): Exshaw 7.0 (terminus, < 8), Seebe 0.5 | far (km): Edmonton 291
+Hwy 3A (20 km, ew) OK  | near (km): Lundbreck 1.4, Monarch 0.2, Barnwell 0.0, Grassy Lake 0.1 | far (km): Calgary 154
+Hwy 10X (5 km, diag) OK  | near (km): Rosedale 0.1 | far (km): Calgary 104
+Hwy 11A (32 km, ew) OK  | near (km): Rocky Mountain House 0.3, Sylvan Lake 2.2, Red Deer 5.4 | far (km): Lethbridge 300
+Hwy 12A (10 km, ew) OK  | near (km): Bentley 0.1, Gull Lake 0.1 | far (km): Edmonton 123
+Hwy 13A (14 km, ew) OK  | near (km): Westerose 1.0, Ma-Me-O Beach 0.0, Camrose 2.4 | far (km): Calgary 213
+Hwy 16A (56 km, ew) OK  | near (km): Evansburg 0.0, Entwistle 0.3, Stony Plain 1.6, Spruce Grove 1.4, Edmonton 10.6, Vegreville 0.1 | far (km): Calgary 277
+Hwy 20A (2 km, ns) OK  | near (km): Rimbey 0.3 | far (km): Calgary 178
+Hwy 22X (42 km, ew) OK  | near (km): Priddis 2.1, Indus 0.9, Carseland 7.9 (terminus, < 10) | far (km): Edmonton 292
+Hwy 28A (18 km, ns) OK  | near (km): Bon Accord 5.9, Gibbons 0.4 | far (km): Calgary 298
+Hwy 41A (15 km, ew) OK  | near (km): Medicine Hat 0.0, Dunmore 7.0 (terminus, < 8) | far (km): Calgary 263
+Hwy 64A (7 km, ew) OK  | near (km): Fairview 0.6 | far (km): Calgary 627
+Hwy 93A (24 km, ns) OK  | near (km): Jasper 0.5 | far (km): Calgary 319
+Hwy 834A (4 km, ns) OK  | near (km): Tofield 0.4 | far (km): Calgary 275
 
 ## 3. Lakes: CGNDB name point vs bundled OSM polygon
 Lake Athabasca (2131.7 km², tier 1): CGNDB point inside polygon OK
@@ -104,10 +120,10 @@ Moraine Lake (0.4 km², tier 1): CGNDB point inside polygon OK
 lakes matching CGNDB: 59/59
 
 ## 4. Zones (StatCan 2021 economic regions, grouped)
-Southern Alberta: Lethbridge–Medicine Hat | places 87, highways 16, lakes 3
-Calgary area: Calgary | places 38, highways 16, lakes 2
-Central Alberta: Camrose–Drumheller + Red Deer | places 216, highways 39, lakes 8
-Edmonton area: Edmonton | places 88, highways 17, lakes 3
-Rockies & foothills: Banff–Jasper–Rocky Mountain House | places 34, highways 15, lakes 8
-Northern Alberta: Athabasca–Grande Prairie–Peace River + Wood Buffalo–Cold Lake | places 227, highways 30, lakes 36
+Southern Alberta: Lethbridge–Medicine Hat | places 87, highways 18, lakes 3
+Calgary area: Calgary | places 38, highways 19, lakes 2
+Central Alberta: Camrose–Drumheller + Red Deer | places 216, highways 48, lakes 8
+Edmonton area: Edmonton | places 88, highways 21, lakes 3
+Rockies & foothills: Banff–Jasper–Rocky Mountain House | places 34, highways 20, lakes 8
+Northern Alberta: Athabasca–Grande Prairie–Peace River + Wood Buffalo–Cold Lake | places 227, highways 32, lakes 36
 zone of Calmar: edmonton · Pipestone: edmonton · Canmore: rockies · Lethbridge: southern · Red Deer: central · Grande Prairie: northern

@@ -9,7 +9,7 @@ answer is revealed with the distance you were off and a score.
 
 - **Places**: 690 cities, towns, villages, summer villages, hamlets, Métis settlements and the two
   urban service areas (Fort McMurray, Sherwood Park). Difficulty runs from cities to hamlets.
-- **Highways**: the core 1–216 routes (15 km or longer, without A/X spurs) plus the longer 500–986 roads. Answer by pinning **any
+- **Highways**: the core 1–216 routes (15 km or longer), the lettered routes (2A, 1A, 16A, 22X …) plus the longer 500–986 roads. Answer by pinning **any
   point on the route**; distance is measured to the nearest point of the highway line. When you
   miss, a short explainer shows how Alberta's numbering works for that highway.
 - **Lakes**: the largest lakes and reservoirs plus well-known smaller ones. A pin on the water

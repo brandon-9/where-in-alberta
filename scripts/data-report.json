@@ -1,8 +1,8 @@
 {
-  "built": "2026-12-05T20:53:44.493Z",
+  "built": "2026-12-06T21:16:31.735Z",
   "counts": {
     "places": 690,
-    "highways": 81,
+    "highways": 97,
     "lakes": 59
   },
   "landscapeSubregions": {
@@ -120,32 +120,32 @@
   "zoneCounts": {
     "southern": {
       "places": 87,
-      "highways": 16,
+      "highways": 18,
       "lakes": 3
     },
     "calgary": {
       "places": 38,
-      "highways": 16,
+      "highways": 19,
       "lakes": 2
     },
     "central": {
       "places": 216,
-      "highways": 39,
+      "highways": 48,
       "lakes": 8
     },
     "edmonton": {
       "places": 88,
-      "highways": 17,
+      "highways": 21,
       "lakes": 3
     },
     "rockies": {
       "places": 34,
-      "highways": 15,
+      "highways": 20,
       "lakes": 8
     },
     "northern": {
       "places": 227,
-      "highways": 30,
+      "highways": 32,
       "lakes": 36
     }
   },
