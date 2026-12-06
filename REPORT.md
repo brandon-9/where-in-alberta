@@ -539,6 +539,10 @@ ones for the owner's phone.
 
 ## Town dots and major cities (owner item 37)
 
+> **Superseded in part by item 37b (below).** The footprints now come from OSM land use for all 128
+> cities and towns, not from the census density proxy for the ten majors. The chunk is 177 KB
+> (55 KB gzipped). The dot changes in this section still stand.
+
 The owner found the town dots hard to tell from the tree, peak and stipple marks once the terrain
 layer was in. They also asked for the biggest cities to look like real cities.
 
@@ -647,7 +651,8 @@ were redone the same way, so all footprints match. Details and sources are in DA
   Pass, Jasper, Fort McMurray and Sherwood Park: 128 places.
   - Tier 1 (33 places) is the cities, the urban service areas and towns of 9,000+. Tier 2 (95) is
     every other town plus the two specialized municipalities, down to Rainbow Lake (495 people).
-  - This goes further than "about 5,000+" (that would be 52 places) and further than 2,500+. A line
+  - This goes further than "about 5,000+" (52 cities and towns, or 55 with Crowsnest Pass and the
+    urban service areas) and further than 2,500+. A line
     inside tier 2 would make a footprint mean "one of the bigger tier-2 towns", the same giveaway
     item 37 had with the ten majors.
   - It is cheap: tier-2 footprints are 32 KB of the 173 KB file. On a "Where is Red Deer?" question
