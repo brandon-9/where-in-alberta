@@ -17,8 +17,9 @@ const TINT: Record<LandscapeClass, string> = {
   boreal: '#e4e9cd', foothills: '#dce4c5', montane: '#e3e4d4', alpine: '#e8e5dd',
   parkland: '#efebd1', grassland: '#f6e7c0', shield: '#f0e4d9',
 };
-const TREE = 'rgba(132, 160, 112, 0.5)', GRASS = 'rgba(190, 152, 82, 0.5)', STONE = 'rgba(180, 150, 128, 0.55)';
-const ROCK = 'rgba(140, 134, 128, 0.5)', ROCK_FILL = 'rgba(236, 232, 225, 0.9)', SNOW = 'rgba(255, 255, 255, 0.95)';
+// marks a touch quieter than before item 37 (0.5), so the ink town dots stand out
+const TREE = 'rgba(132, 160, 112, 0.44)', GRASS = 'rgba(190, 152, 82, 0.5)', STONE = 'rgba(180, 150, 128, 0.55)';
+const ROCK = 'rgba(140, 134, 128, 0.44)', ROCK_FILL = 'rgba(236, 232, 225, 0.9)', SNOW = 'rgba(255, 255, 255, 0.95)';
 
 type Ctx = CanvasRenderingContext2D;
 const spruce = (c: Ctx, x: number, y: number, s = 1) => {

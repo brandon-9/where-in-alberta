@@ -30,7 +30,7 @@ interface Item { p: LabelPlace; x: number; y: number; w: number; el: SVGTextElem
 
 const TIER2_K = 1.8;               // tier-2 towns get labels (and dots) from this zoom
 const SIZE: Record<number, number> = { 1: 11, 2: 10 };   // font px, must match .cl in styles.css
-const DOT_R: Record<number, number> = { 1: 3.5, 2: 2.5 }; // half the dot's on-screen stroke width, plus a hair
+const DOT_R: Record<number, number> = { 1: 5.5, 2: 4.3 };   // the dot's on-screen outer radius incl. its cream halo (basemap.ts DOTS)
 const GAP = 4;                     // minimum clear space between two labels
 const SETTLE_MS = 200;
 const STALE = [0.8, 1.25];         // zoom ratio range in which an already-placed group still looks right

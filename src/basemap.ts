@@ -35,10 +35,20 @@ const ROAD_CORE_ZOOMED: Stroke = { color: 'rgba(185, 154, 107, 0.42)', w: 1.4, c
 const ROAD_MINOR: Stroke = { color: 'rgba(201, 178, 138, 0.32)', w: 0.8, cap: 'round' }; // only from 1.8×
 const ZONE_DIM = 'rgba(159, 180, 180, 0.55)';
 const ZONE_EDGE: Stroke = { color: 'rgba(16, 38, 46, 0.7)', w: 2, dash: [2, 5], cap: 'round' };
-// Town dots: [tier, from zoom level, diameter px, alpha]; zoom levels as map.ts zl(): 1 = 1.8×, 2 = 3×, 3 = 5×.
-// Smallest tier first so the biggest places sit on top. Every dot of a tier is identical.
-const DOTS: [number, number, number, number][] = [[4, 3, 2.4, 0.4], [3, 2, 3, 0.45], [2, 1, 3.8, 0.5], [1, 0, 6, 0.55]];
-const DOT_RGB = '111, 127, 122';
+// Town dots (item 37): a dark teal-ink core inside a cream halo, so settlements read apart from the
+// terrain marks (green trees, grey peaks, brown stipple) on forest, mountains and plain prairie alike.
+// Cities (tier 1) are the biggest and get a donut: an ink ring around a cream centre.
+// Zoom levels as map.ts zl(): 1 = 1.8×, 2 = 3×, 3 = 5×. Smallest tier first so the biggest places
+// sit on top. Every dot of a tier is identical. r: core radius px, halo: cream ring px outside it,
+// hole: cream centre radius (cities only), a: ink alpha. labels.ts DOT_R must cover r + halo.
+interface DotStyle { tier: number; minZl: number; r: number; halo: number; hole: number; a: number }
+const DOTS: DotStyle[] = [
+  { tier: 4, minZl: 3, r: 1.7, halo: 1, hole: 0, a: 0.7 },
+  { tier: 3, minZl: 2, r: 2.1, halo: 1.1, hole: 0, a: 0.78 },
+  { tier: 2, minZl: 1, r: 3, halo: 1.3, hole: 0, a: 0.9 },
+  { tier: 1, minZl: 0, r: 4, halo: 1.5, hole: 1.5, a: 1 },
+];
+const DOT_INK = '22, 63, 75', DOT_HALO = 'rgba(252, 246, 232, 0.95)';
 
 const MARGIN = 0.2;       // fraction of the viewport painted beyond each edge
 const MAX_DPR = 3;
@@ -185,20 +195,27 @@ export class BaseMap {
     if (lakes) { c.fillStyle = LAKE_FILL; c.fill(lakes); stroke(lakes, LAKE_LINE); }
     if (zl >= 1) stroke(this.paths.get('roadMinor'), ROAD_MINOR);
     stroke(this.paths.get('roadCore'), zl >= 1 ? ROAD_CORE_ZOOMED : ROAD_CORE);
-    // town dots: constant screen size, drawn in screen space, skipping those outside the canvas
+    // town dots: constant screen size, drawn in screen space, skipping those outside the canvas.
+    // Per tier: one fill for all halos, one for all ink cores, one for all city centres.
     c.setTransform(dpr, 0, 0, dpr, dpr * mx, dpr * my);
-    for (const [tier, minZl, px, a] of DOTS) {
-      const set = this.dotSets.find((d) => d.tier === tier);
-      if (!set || zl < minZl) continue;
-      c.fillStyle = `rgba(${DOT_RGB}, ${a})`;
-      c.beginPath();
-      const r = px / 2;
+    for (const d of DOTS) {
+      const set = this.dotSets.find((s) => s.tier === d.tier);
+      if (!set || zl < d.minZl) continue;
+      const pts: [number, number][] = [];
       for (const [x, y] of set.xy) {
         const sx = k * x + t.x, sy = k * y + t.y;
         if (sx < -mx || sy < -my || sx > w + mx || sy > h + my) continue;
-        c.moveTo(sx + r, sy); c.arc(sx, sy, r, 0, Math.PI * 2);
+        pts.push([sx, sy]);
       }
-      c.fill();
+      const discs = (r: number, style: string) => {
+        c.fillStyle = style;
+        c.beginPath();
+        for (const [sx, sy] of pts) { c.moveTo(sx + r, sy); c.arc(sx, sy, r, 0, Math.PI * 2); }
+        c.fill();
+      };
+      discs(d.r + d.halo, DOT_HALO);
+      discs(d.r, `rgba(${DOT_INK}, ${d.a})`);
+      if (d.hole) discs(d.hole, DOT_HALO);
     }
     toMap();
     const dim = this.paths.get('zoneDim');
