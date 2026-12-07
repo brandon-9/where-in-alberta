@@ -832,6 +832,45 @@ any geometry was fetched. Highway 2 itself was fine.
 - d-16a-reveal and d-22x-question: the 3-character shields and the Hard routes.
 - e-province: the whole province. f-1a-bow-valley-z5: 1A in the Bow Valley.
 
+## Play a friend: same 10 questions from a 6-character code
+
+**What it does.** "👥 Play a friend" on the menu opens a screen with two halves:
+- **Make a code** uses the menu's mode, difficulty and region ("My misses" becomes Mix, since it is
+  personal) and shows a code such as `RDC-F6E` to read out.
+- **Got a code?** takes what the friend typed. Case, spaces and dashes don't matter, and O reads
+  as 0, I and L as 1. A good code shows its settings ("✓ Places · Medium · Calgary area").
+- Both players tap Start together. The top bar and the results card show the code. Results say
+  "Same 10 as your friend … compare totals", and the main button becomes "New challenge".
+- `?c=CODE` opens the screen with the code filled in; `?challenge=CODE` starts it (QA hook).
+
+**How it works without a server** (`src/challenge.ts`)
+- The code is 30 bits in Crockford base32: mode (2), level (2), region (3), seed (17) and 6 check
+  bits, scrambled by a reversible multiply so codes don't share a prefix.
+- The check bits hash the code with a signature of the question data (ids, tiers, zones, quiz
+  flag, zone list). A typo, or a friend on an older version of the game, is refused (about 63 in 64)
+  with "check it with your friend; if it matches, refresh both games" instead of quietly giving
+  each player different questions.
+- Challenge rounds ignore personal progress (equal odds for everyone). Each question is picked by
+  ranking the pool on hash(seed, id), not the JSON order, with `makeRound`'s fallback chain for
+  small regions. `pool`, `inLevel`, `zoneFallback` and `MIX_PLAN` carry a note: changing them
+  means bumping `ALGO`.
+
+**Trade-offs**
+- Scores aren't exchanged: players compare totals out loud.
+- Joining a code replaces the joiner's saved mode, difficulty and region, so the map frames the
+  same region on both phones.
+- Challenge rounds count toward personal bests and the misses list like any round.
+
+**Checks**
+- In the page: 1,575 codes across every mode × level × region round-trip, always give 10
+  different questions, and are identical on rebuild. No two codes gave the same round; one-letter
+  typos were refused about 99% of the time.
+- Two phones in Playwright: one fresh, one with 40 games of history and different saved settings.
+  Both got the same 10 questions in the same order, and both ended on the code's settings.
+- Layout QA (Chromium only, `PW_CHANNEL=chrome`; WebKit wasn't installed): 240 checks, 0 failing.
+  This included three new states: the friend screen with a code made, a refused code, and a
+  challenge question with the code in the top bar.
+
 ## Screenshots
 
 **390 px wide (phone):**

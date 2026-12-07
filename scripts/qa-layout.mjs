@@ -47,6 +47,10 @@ const STATES = [
   { name: 'reveal-highway-2a', q: '?q=hwy:2a&level=2&pin=52.62,-112.7&reveal=1', wait: 4300, main: '.cta.next' },
   { name: 'reveal-lake-long', q: '?q=lake:spray lakes reservoir&level=2&pin=51.6,-114.6&reveal=1', wait: 3800, main: '.cta.next' },
   { name: 'summary', q: '?summary=1&first=village at pigeon lake&level=3', wait: 2600, main: '.sum-actions' },
+  // play a friend: `taps` are clicked in order before measuring (codes are made at runtime, so none is hard-coded)
+  { name: 'friend-made', q: '', wait: 1100, taps: ['.friend', '.f-make'], main: '.cta.start', seed: SEEDED },
+  { name: 'friend-bad-code', q: '?c=ZZZZZZ', wait: 1100, main: '.cta.start' },
+  { name: 'challenge-ask', q: '', wait: 1100, taps: ['.friend', '.f-make', '.cta.start'], main: '.cta.lock', seed: { ...SEEDED, settings: { ...SEEDED.settings, zone: 'edmonton', level: 3 } } },
 ];
 
 function inPage() {
@@ -97,7 +101,8 @@ const results = [];
 let failures = 0;
 for (const [bname, engine] of [['webkit', webkit], ['chromium', chromium]]) {
   if (ONLY && /webkit|chromium/.test(ONLY) && !ONLY.includes(bname)) continue;
-  const browser = await engine.launch();
+  // PW_CHANNEL=chrome runs the Chromium pass in the installed Chrome (as in screenshots.mjs)
+  const browser = await engine.launch(bname === 'chromium' && process.env.PW_CHANNEL ? { channel: process.env.PW_CHANNEL } : {});
   for (const [font, sizes] of Object.entries(FONT_SIZES)) {
     for (const [w, h, safe] of sizes) {
       if (ONLY && /\d+x\d+/.test(ONLY) && !ONLY.includes(`${w}x${h}`)) continue;
@@ -118,6 +123,7 @@ for (const [bname, engine] of [['webkit', webkit], ['chromium', chromium]]) {
         page.on('pageerror', (e) => errors.push(String(e)));
         await page.goto(BASE + st.q, { waitUntil: 'networkidle' });
         await page.waitForTimeout(st.wait);
+        for (const sel of st.taps || []) { await page.click(`.sheet-inner:not(.leaving) ${sel}`); await page.waitForTimeout(700); }
         const { issues } = await page.evaluate(inPage);
         issues.push(...(await page.evaluate(mainCheck, st.main)), ...errors.map((e) => `page error: ${e}`));
         if (SHOTS && font === '100' && bname === 'webkit' && ([320, 390, 430, 844].includes(w)) && ['start', 'reveal-highway'].includes(st.name)) {

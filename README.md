@@ -22,6 +22,11 @@ answer is revealed with the distance you were off and a score.
   highway questions label the cities, and the bigger towns once zoomed in. Each reveal frames your pin and the answer and fades in a few nearby towns.
 - **Regions**: practise All Alberta or one zone (Southern, Calgary area, Central, Edmonton area,
   Rockies & foothills, Northern), built from Statistics Canada economic regions.
+- **Play a friend**: one player makes a 6-character code (`K7Q-2F9`) and reads it out; the other
+  types it in; both phones build the same 10 questions with the same mode, difficulty and region,
+  and players compare totals at the end. No server: the code holds the settings and a seed, and
+  check bits refuse a typo or a friend on a different version of the game data (see
+  `src/challenge.ts`). `?c=CODE` opens the screen with a code filled in.
 - Progress (best scores, streaks, what you keep missing) is stored in `localStorage` only and the
   game still works if storage is blocked. No backend, no API keys, no map tiles.
 

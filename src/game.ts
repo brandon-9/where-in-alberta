@@ -23,6 +23,7 @@ export const LEVELS = [
   { id: 3, name: 'Hard', blurb: 'Villages, hamlets, 500–900 roads' },
 ] as const;
 
+// Play-a-friend codes rebuild rounds from this: changing it changes challenge rounds, so bump ALGO in challenge.ts.
 // Tier → which levels draw it. Hard also mixes in the deepest cuts (tier 4: small hamlets, summer villages).
 function inLevel(tier: number, level: number): boolean {
   if (level === 1) return tier === 1;
@@ -32,6 +33,7 @@ function inLevel(tier: number, level: number): boolean {
 
 const inZone = (z: string, it: { zones?: string[] }) => z === 'all' || !!it.zones?.includes(z);
 
+// Play-a-friend codes rebuild rounds from this: changing it changes challenge rounds, so bump ALGO in challenge.ts.
 export function pool(cat: Category, level: number, zone = 'all'): Question[] {
   if (cat === 'places') return places.filter((p) => inZone(zone, p) && inLevel(p.tier, level)).map((item) => ({ kind: 'places', item }));
   // short lettered stubs (20A, 1X …) are drawn on the map but never asked (quiz: false)
@@ -40,7 +42,8 @@ export function pool(cat: Category, level: number, zone = 'all'): Question[] {
 }
 
 /** Everything in a zone regardless of level, nearest levels first: used to top up small zone pools. */
-function zoneFallback(cat: Category, level: number, zone: string): Question[] {
+// Play-a-friend codes rebuild rounds from this: changing it changes challenge rounds, so bump ALGO in challenge.ts.
+export function zoneFallback(cat: Category, level: number, zone: string): Question[] {
   const all = [1, 2, 3].sort((a, b) => Math.abs(a - level) - Math.abs(b - level)).flatMap((l) => pool(cat, l, zone));
   const seen = new Set<string>();
   return all.filter((q) => (seen.has(q.item.id) ? false : (seen.add(q.item.id), true)));
@@ -75,9 +78,13 @@ export function findQuestion(q: string): Question | null {
   return p ? { kind: 'places', item: p } : itemById(q);
 }
 
-function shuffle<T>(a: T[]): T[] {
+// mix: ~5 places, 3 highways, 2 lakes
+// Play-a-friend codes rebuild rounds from this: changing it changes challenge rounds, so bump ALGO in challenge.ts.
+export const MIX_PLAN: readonly Category[] = ['places', 'places', 'places', 'places', 'places', 'highways', 'highways', 'highways', 'lakes', 'lakes'];
+
+export function shuffle<T>(a: T[], rnd: () => number = Math.random): T[] {
   for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
+    const j = Math.floor(rnd() * (i + 1));
     [a[i], a[j]] = [a[j], a[i]];
   }
   return a;
@@ -113,10 +120,7 @@ export function makeRound(mode: Mode, level: number, progress: Progress, zone = 
     return avail[avail.length - 1];
   };
 
-  // mix: ~5 places, 3 highways, 2 lakes
-  const plan: Category[] = mode === 'mix'
-    ? shuffle(['places', 'places', 'places', 'places', 'places', 'highways', 'highways', 'highways', 'lakes', 'lakes'] as Category[])
-    : Array(ROUND_LENGTH).fill(mode);
+  const plan: Category[] = mode === 'mix' ? shuffle([...MIX_PLAN]) : Array(ROUND_LENGTH).fill(mode);
   const taken = new Set<string>();
   const out: Question[] = [];
   for (const c of plan) {

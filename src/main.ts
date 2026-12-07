@@ -10,6 +10,7 @@ import type { LonLat, Mode, Question, Result } from './types';
 import { MapView, PIN_SVG, wait, type RefLabel } from './map';
 import { LEVELS, ROUND_LENGTH, findQuestion, itemById, lakes, highways, places, makeRound, promptFor, scoreGuess, verdict, zones, zoneById, zoneCounts } from './game';
 import { explainHighway, seriesLabel } from './highwayInfo';
+import { CODE_LENGTH, challengeRound, cleanCode, decodeChallenge, describeChallenge, newChallenge, type Challenge } from './challenge';
 import { loadProgress, saveProgress, resetProgress, storageAvailable, type Progress } from './storage';
 import { distanceTo, fixWinding, haversine } from './geo';
 import { geoPath, geoTransverseMercator } from 'd3-geo';
@@ -22,6 +23,7 @@ let round: Question[] = [];
 let idx = 0;
 let results: Result[] = [];
 let total = 0;
+let challenge: Challenge | null = null; // set while playing a friend's code
 let state: 'menu' | 'ask' | 'reveal' | 'summary' = 'menu';
 
 const params = new URLSearchParams(location.search);
@@ -178,7 +180,7 @@ function renderHud() {
   }).join('');
   hud.innerHTML = `
     <button class="hud-home" aria-label="Back to menu" title="Menu">${miniPin()}</button>
-    <div class="hud-mid"><div class="dots">${dots}</div><div class="hud-count">${Math.min(idx + 1, round.length)} / ${round.length}${progress.settings.zone !== 'all' ? ` · ${esc(zoneById(progress.settings.zone)?.short ?? '')}` : ''}</div></div>
+    <div class="hud-mid"><div class="dots">${dots}</div><div class="hud-count">${Math.min(idx + 1, round.length)} / ${round.length}${progress.settings.zone !== 'all' ? ` · ${esc(zoneById(progress.settings.zone)?.short ?? '')}` : ''}${challenge ? ` <b class="hud-code">· ${challenge.code}</b>` : ''}</div></div>
     <div class="hud-score"><span class="pts">${total.toLocaleString('en-CA')}</span><span class="streak ${progress.streak >= 2 ? 'hot' : ''}" title="Streak">🔥${progress.streak}</span></div>`;
   hud.querySelector('.hud-home')!.addEventListener('click', () => { if (confirm('Leave this round?')) toMenu(); });
 }
@@ -204,6 +206,7 @@ function syncLabels(q: Question | null, extraHide: string[] = []) {
 // ---------------------------------------------------------------- menu
 function toMenu() {
   state = 'menu';
+  challenge = null;
   map.clearReveal(null);
   map.clearTrail();
   map.tapEnabled = false;
@@ -268,6 +271,7 @@ function renderMenu(el: HTMLElement) {
       <p class="blurb">${LEVELS[s.level - 1].blurb}</p>
     </div>
     <button class="cta start">Start round <span class="arrow">→</span></button>
+    <button class="ghost friend">👥 Play a friend <small>same 10 questions</small></button>
     <div class="stats">
       <span><b>${progress.games}</b> rounds</span><span><b class="best-v">${best.toLocaleString('en-CA')}</b> best here</span><span><b>${progress.bestStreak}</b> best streak</span>
     </div>
@@ -310,18 +314,111 @@ function renderMenu(el: HTMLElement) {
   }));
   el.querySelectorAll<HTMLButtonElement>('[data-level]').forEach((b) => b.addEventListener('click', zoneNote));
   el.querySelector('.start')!.addEventListener('click', () => startRound());
+  el.querySelector('.friend')!.addEventListener('click', () => { blip('tap', s.sound); toFriend(); });
   el.querySelector('.sound')!.addEventListener('click', () => { s.sound = !s.sound; saveProgress(progress); swap(renderMenu, 'menu'); });
   el.querySelector('.reset')?.addEventListener('click', () => {
     if (confirm('Reset all scores, streaks and misses?')) { progress = resetProgress(); swap(renderMenu, 'menu'); }
   });
 }
 
+// ---------------------------------------------------------------- play a friend
+// One player makes a code and reads it out, the other types it in; both phones then build the same
+// 10 questions (see challenge.ts). Nothing is sent anywhere: players compare scores out loud.
+function toFriend(prefill = '') {
+  swap((el) => renderFriend(el, prefill), 'menu');
+  requestAnimationFrame(syncInsets);
+}
+
+function renderFriend(el: HTMLElement, prefill: string) {
+  const s = progress.settings;
+  const mine = { mode: s.mode === 'misses' ? 'mix' : s.mode, level: s.level, zone: zoneById(s.zone) ? s.zone : 'all' } as Pick<Challenge, 'mode' | 'level' | 'zone'>;
+  el.innerHTML = `
+    <div class="menu-head">
+      <p class="kicker">play a friend</p>
+      <h2>Same 10 questions, side by side</h2>
+      <p class="lede">One of you makes a code and reads it out, the other types it in. Tap start together, then compare scores at the end.</p>
+    </div>
+    <div class="field friend-box">
+      <div class="label">Make a code</div>
+      <p class="blurb f-settings">${esc(describeChallenge(mine))} <button class="linkish f-change">change</button></p>
+      <div class="code-big f-code" hidden aria-live="polite"></div>
+      <button class="ghost f-make">Make a code</button>
+    </div>
+    <div class="field friend-box">
+      <label class="label" for="code-in">Got a code from a friend?</label>
+      <input id="code-in" class="code-in" type="text" inputmode="text" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" maxlength="9" placeholder="ABC-123" enterkeyhint="go">
+      <p class="blurb f-msg" aria-live="polite"></p>
+    </div>
+    <button class="cta start" disabled>Start <span class="arrow">→</span></button>
+    <div class="f-foot"><button class="linkish back">← Back to menu</button></div>`;
+
+  const input = el.querySelector<HTMLInputElement>('.code-in')!;
+  const msg = el.querySelector<HTMLElement>('.f-msg')!;
+  const codeBox = el.querySelector<HTMLElement>('.f-code')!;
+  const make = el.querySelector<HTMLButtonElement>('.f-make')!;
+  const start = el.querySelector<HTMLButtonElement>('.start')!;
+  let made: Challenge | null = null;
+  let joined: Challenge | null = null;
+  const chosen = () => (input.value.trim() ? joined : made);
+  const sync = () => {
+    const c = chosen();
+    start.disabled = !c;
+    start.innerHTML = c ? `<span>Start <span class="nowrap">${c.code}</span></span> <span class="arrow">→</span>` : 'Start <span class="arrow">→</span>';
+    codeBox.classList.toggle('dim', !!input.value.trim());
+  };
+  const onInput = () => {
+    joined = null;
+    msg.className = 'blurb f-msg';
+    const v = input.value.trim();
+    if (!v) msg.textContent = '';
+    else {
+      const r = decodeChallenge(v);
+      if (r.ok) { joined = r.challenge; msg.textContent = `✓ ${describeChallenge(r.challenge)}`; msg.classList.add('ok'); }
+      else if (r.reason === 'short') msg.textContent = `${CODE_LENGTH - cleanCode(v).length} more to go`;
+      else { msg.textContent = 'That code doesn’t work. Check it with your friend. If it matches, refresh both games so you’re on the same version.'; msg.classList.add('bad'); }
+    }
+    sync();
+  };
+  input.addEventListener('input', onInput);
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && chosen()) start.click(); });
+  make.addEventListener('click', () => {
+    made = newChallenge(mine.mode, mine.level, mine.zone);
+    codeBox.hidden = false;
+    codeBox.textContent = made.code;
+    make.textContent = 'Make a different code';
+    input.value = '';
+    onInput();
+    blip('tap', s.sound);
+    // short screens (phones held sideways): bring the code out from under the sticky Start button
+    requestAnimationFrame(() => codeBox.scrollIntoView({ block: 'center', behavior: 'smooth' }));
+  });
+  start.addEventListener('click', () => { const c = chosen(); if (c) startChallenge(c); });
+  el.querySelector('.f-change')!.addEventListener('click', () => { swap(renderMenu, 'menu'); requestAnimationFrame(syncInsets); });
+  el.querySelector('.back')!.addEventListener('click', () => { swap(renderMenu, 'menu'); requestAnimationFrame(syncInsets); });
+  if (prefill) { input.value = prefill; onInput(); }
+}
+
+/** Play a code: its settings replace the menu's, so the map frames the same region on both phones. */
+function startChallenge(c: Challenge) {
+  const s = progress.settings;
+  s.mode = c.mode; s.level = c.level; s.zone = c.zone;
+  saveProgress(progress);
+  beginRound(challengeRound(c), c);
+}
+
 // ---------------------------------------------------------------- round
 function startRound(first?: Question | null) {
   const s = progress.settings;
-  round = makeRound(s.mode as Mode, s.level, progress, s.zone || 'all');
-  if (first) round = [first, ...round.filter((q) => q.item.id !== first.item.id)].slice(0, ROUND_LENGTH);
-  if (!round.length) return;
+  let qs = makeRound(s.mode as Mode, s.level, progress, s.zone || 'all');
+  if (first) qs = [first, ...qs.filter((q) => q.item.id !== first.item.id)].slice(0, ROUND_LENGTH);
+  beginRound(qs, null);
+}
+
+function beginRound(qs: Question[], c: Challenge | null) {
+  if (!qs.length) return;
+  const s = progress.settings;
+  round = qs;
+  challenge = c;
   idx = 0; results = []; total = 0;
   attract(false);
   state = 'ask';
@@ -511,15 +608,17 @@ function summary() {
     const max = round.length * 1000;
     const grade = total >= max * 0.8 ? 'Prairie legend' : total >= max * 0.6 ? 'Road-trip pro' : total >= max * 0.4 ? 'Getting the lay of the land' : 'Fresh off the plane';
     el.innerHTML = `
-      <p class="kicker">round complete${isBest ? ' · <b class="newbest">new best!</b>' : ''}</p>
+      <p class="kicker">${challenge ? `challenge <b class="sum-code">${challenge.code}</b>` : 'round complete'}${isBest ? ' · <b class="newbest">new best!</b>' : ''}</p>
       <h2 class="big"><span class="total">0</span><small> / ${max.toLocaleString('en-CA')}</small></h2>
       <p class="grade">${grade} · ${hits}/${round.length} within range</p>
+      ${challenge ? `<p class="blurb vs">Same 10 as your friend (${esc(describeChallenge(challenge))}). Compare totals: highest wins.</p>` : ''}
       <ol class="recap">${results.map((r) => `
         <li class="${r.hit ? 'hit' : 'miss'}"><span class="rn"><i class="rk-i">${kindIcon(r.q)}</i>${r.q.kind === 'highways' ? `Hwy ${esc(r.q.item.ref)}` : esc(r.q.item.name)}</span><span class="rk">${fmtKm(r.km)} km</span><span class="rp">+${r.score}</span></li>`).join('')}
       </ol>
-      <div class="sum-actions"><button class="cta again">Play again <span class="arrow">↻</span></button><button class="ghost menu-b">Menu</button></div>`;
+      <div class="sum-actions"><button class="cta again">${challenge ? 'New challenge <span class="arrow">👥</span>' : 'Play again <span class="arrow">↻</span>'}</button><button class="ghost menu-b">Menu</button></div>`;
     setTimeout(() => countUp(el.querySelector('.total')!, total, 1200), 200);
-    el.querySelector('.again')!.addEventListener('click', () => startRound());
+    const played = challenge;
+    el.querySelector('.again')!.addEventListener('click', () => { if (played) { toMenu(); toFriend(); } else startRound(); });
     el.querySelector('.menu-b')!.addEventListener('click', toMenu);
   }, 'summary');
   requestAnimationFrame(() => { syncInsets(); map.resetView(0); });
@@ -577,6 +676,12 @@ async function boot() {
     }
     return;
   }
+  const code = params.get('challenge'); // ?challenge=CODE starts that round straight away (QA hook)
+  if (code) {
+    const r = decodeChallenge(code);
+    if (r.ok) { toMenu(); await wait(300); startChallenge(r.challenge); return; }
+  }
+  if (params.get('c')) { toMenu(); toFriend(params.get('c')!); return; } // ?c=CODE: friend screen, code filled in
   if (params.has('play')) { toMenu(); await wait(300); startRound(); return; }
   if (params.has('summary')) { // QA hook: jump to a finished round's summary with made-up guesses
     startRound(params.get('first') ? findQuestion(params.get('first')!) : null);
